@@ -48,6 +48,7 @@ Follow a minified Git Flow with regular categorical commits, Pull Requests, and 
 - **Persistence & I/O**: `localStorage` (corruption-tolerant on load) + JSON/YAML file import and export.
 - **OpenAPI tooling**: `yaml` for serialization/parsing; `@scalar/openapi-parser` strictly as an async, debounced background observer for non-blocking warnings.
 - **Testing**: `@playwright/test` as the single test runner—behavior-first black-box checks on pure OpenAPI `3.1` data/store transforms, and observe-after browser + chaos probes on visual UI slices.
+- **CI & deployment**: GitHub Actions (`.github/workflows/pr-check.yml`) runs deterministic checks (`npm ci`, `typecheck`, `lint`, `build`, `test`) on Pull Requests targeting `main` only; Cloudflare Pages builds and deploys `dist/` directly from `main` (Node `24` via `.node-version`).
 
 ## Workspace Commands & Layout
 
