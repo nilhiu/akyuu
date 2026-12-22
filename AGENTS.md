@@ -33,7 +33,7 @@ Follow a minified Git Flow with regular categorical commits, Pull Requests, and 
 - **Commit & PR title format**: `type(scope): message`
   - Examples: `feat(canvas): add path card drop zone`, `fix(export): keep vendor extensions on round-trip`, `chore(skills): update openapi domain rules`.
   - Keep `type` and `scope` lowercase, and write `message` in plain, imperative words with no trailing period.
-- **Pull Requests & linear history**: Always land topic branches into `main` through a Pull Request using **squash and merge** so `main` keeps a clean, linear history (no merge commits). Rebase topic branches onto `main` when updating; if no remote is configured yet when a branch is ready for PR, pause and ask the Architect rather than merging locally into `main`.
+- **Pull Requests & linear history**: Always land topic branches into `main` through a Pull Request using **squash and merge** so `main` keeps a clean, linear history (no merge commits). Rebase topic branches onto `main` when updating. Push completed topic branches to `origin` and open PRs via `gh pr create` rather than merging locally into `main`.
 
 ## Current Architecture
 
@@ -48,6 +48,19 @@ Follow a minified Git Flow with regular categorical commits, Pull Requests, and 
 - **Persistence & I/O**: `localStorage` (corruption-tolerant on load) + JSON/YAML file import and export.
 - **OpenAPI tooling**: `yaml` for serialization/parsing; `@scalar/openapi-parser` strictly as an async, debounced background observer for non-blocking warnings.
 - **Testing**: `@playwright/test` as the single test runner—behavior-first black-box checks on pure OpenAPI `3.1` data/store transforms, and observe-after browser + chaos probes on visual UI slices.
+
+## Workspace Commands & Layout
+
+- **Commands**:
+  - `npm run dev` — start local Vite dev server.
+  - `npm run typecheck` — run `tsc -b` across `src/`, configs, and `tests/`.
+  - `npm run lint` — run ESLint across TypeScript/React files.
+  - `npm run build` — typecheck and emit portable static assets to `dist/` (`base: './'`).
+  - `npm test` — build `dist/`, serve on a per-directory port (safe for parallel worktrees/agents), and run `@playwright/test`.
+- **Flat layout**:
+  - `src/components/ui/` — replaceable `shadcn/ui` primitives (`npx shadcn@latest add <component> -y`); keep OpenAPI domain logic out of this folder.
+  - `src/lib/` — plain utilities and pure OpenAPI `3.1` helpers.
+  - `tests/` — Playwright pure-TS data checks and browser observational/chaos probes.
 
 ## Foundational Skills
 
