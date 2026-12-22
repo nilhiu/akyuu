@@ -60,6 +60,7 @@ function DraggableTemplateItem({
           variant="ghost"
           size="icon-xs"
           aria-label={`Edit template ${name}`}
+          className="text-muted-foreground hover:text-foreground"
           onClick={onEdit}
         >
           <Pencil className="size-3" />
@@ -69,7 +70,7 @@ function DraggableTemplateItem({
           variant="ghost"
           size="icon-xs"
           aria-label={`Delete template ${name}`}
-          className="text-muted-foreground hover:text-destructive"
+          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           onClick={onDelete}
         >
           <Trash2 className="size-3" />
@@ -160,7 +161,7 @@ export function Sidebar() {
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`Delete path ${path}`}
-                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => deletePath(path)}
                   >
                     <Trash2 className="size-3" />

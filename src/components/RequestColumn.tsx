@@ -165,7 +165,7 @@ export function RequestColumn({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Remove parameter ${param.name || idx + 1}`}
-                      className="text-muted-foreground hover:text-destructive"
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       onClick={() => removeParameter(path, method, idx)}
                     >
                       <Trash2 className="size-3" />
@@ -209,7 +209,7 @@ export function RequestColumn({
                   type="button"
                   variant="ghost"
                   size="xs"
-                  className="text-muted-foreground hover:text-destructive"
+                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => removeRequestBody(path, method)}
                 >
                   <Trash2 className="size-3" />
