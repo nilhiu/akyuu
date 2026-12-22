@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { validate } from '@scalar/openapi-parser'
 import { createEmptyDocument, type SchemaObject } from '../src/lib/openapi'
 import {
+  applyYamlTabIndent,
   describeSchemaBrief,
   parseSchemaYaml,
   schemaToExampleYaml,
@@ -355,4 +356,41 @@ test('survives anarchy inputs (empty, comment-only, explicit null, malformed YAM
   expect(suggestRefFieldName('OrderItem')).toBe('orderItem')
   expect(suggestRefFieldName('User/Profile~1')).toBe('userProfile1')
   expect(suggestRefFieldName('///')).toBe('item')
+})
+
+test('indents and outdents YAML text cleanly with Tab and Shift+Tab across carets and selections', () => {
+  // Single caret indent
+  expect(applyYamlTabIndent('profile:\n', 9, 9, false)).toEqual({
+    text: 'profile:\n  ',
+    selectionStart: 11,
+    selectionEnd: 11,
+  })
+
+  // Multi-line indent
+  expect(applyYamlTabIndent('a: 1\nb: 2\nc: 3', 0, 9, false)).toEqual({
+    text: '  a: 1\n  b: 2\nc: 3',
+    selectionStart: 2,
+    selectionEnd: 13,
+  })
+
+  // Multi-line outdent (2 spaces, 1 space, tab, and 0 spaces)
+  expect(applyYamlTabIndent('  a: 1\n b: 2\n\tc: 3\nd: 4', 0, 23, true)).toEqual({
+    text: 'a: 1\nb: 2\nc: 3\nd: 4',
+    selectionStart: 0,
+    selectionEnd: 19,
+  })
+
+  // Single-line outdent clamps cleanly when caret is inside leading spaces
+  expect(applyYamlTabIndent('  role: admin', 1, 1, true)).toEqual({
+    text: 'role: admin',
+    selectionStart: 0,
+    selectionEnd: 0,
+  })
+
+  // Single-line outdent on unindented line is a safe no-op
+  expect(applyYamlTabIndent('role: admin', 4, 4, true)).toEqual({
+    text: 'role: admin',
+    selectionStart: 4,
+    selectionEnd: 4,
+  })
 })

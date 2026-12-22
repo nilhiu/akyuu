@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { useDroppable } from '@dnd-kit/react'
 import { cn } from 'cn'
 import {
@@ -24,17 +25,16 @@ import {
   type SchemaObject,
   type SchemaOwner,
 } from '@/lib/openapi'
-import { schemaToExampleYaml } from '@/lib/schemaYaml'
+import { applyYamlTabIndent, schemaToExampleYaml } from '@/lib/schemaYaml'
 import { draftStore, useDraftStore } from '@/lib/store'
 
-const YAML_PLACEHOLDER = `name: ""
-location: unquoted string
-age: 12
-size: 54.2
-nested:
-  nest:
-    int: 2
-    st: st`
+const YAML_PLACEHOLDER = `id: 1
+name: Ada
+active: true
+tags:
+  - admin
+meta:
+  score: 9.5`
 
 function yamlInputLabel(owner: SchemaOwner): string {
   if (owner.kind === 'request') return 'Request body YAML schema'
@@ -141,6 +141,30 @@ export function SchemaEditor({
       syncedSchema: getSchemaAtOwner(latestDoc, owner),
       syncedExample: getExampleAtOwner(latestDoc, owner),
     })
+  }
+
+  const handleYamlKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') {
+      e.currentTarget.blur()
+      return
+    }
+
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault()
+      const textarea = e.currentTarget
+      const next = applyYamlTabIndent(
+        displayText,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+        e.shiftKey,
+      )
+      if (next.text !== displayText) {
+        flushSync(() => {
+          handleYamlChange(next.text)
+        })
+      }
+      textarea.setSelectionRange(next.selectionStart, next.selectionEnd)
+    }
   }
 
   if (allowRootRef && schema?.$ref) {
@@ -336,6 +360,7 @@ export function SchemaEditor({
           spellCheck={false}
           rows={owner.kind === 'template' ? 12 : 8}
           onChange={(e) => handleYamlChange(e.target.value)}
+          onKeyDown={handleYamlKeyDown}
           onBlur={flushTypingBatch}
           className="w-full resize-y rounded-md border border-input bg-card px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
         />
@@ -353,8 +378,9 @@ export function SchemaEditor({
         )}
 
         <p className="mt-1.5 text-[11px] text-muted-foreground">
-          Use <code className="font-mono">{'$ref: TemplateName'}</code> or drag a template here to
-          nest a reference.
+          <code className="font-mono">Tab</code> indents · <code className="font-mono">Esc</code>{' '}
+          exits · Use <code className="font-mono">{'$ref: TemplateName'}</code> or drag a template
+          here.
         </p>
       </div>
 

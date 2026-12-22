@@ -482,3 +482,82 @@ export function suggestRefFieldName(templateName: string): string {
   if (!combined) return 'item'
   return /^[0-9]/.test(combined) ? `item${combined}` : combined
 }
+
+export interface TextSelectionEdit {
+  text: string
+  selectionStart: number
+  selectionEnd: number
+}
+
+export function applyYamlTabIndent(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+  outdent = false,
+): TextSelectionEdit {
+  const start = Math.max(0, Math.min(selectionStart, text.length))
+  const end = Math.max(start, Math.min(selectionEnd, text.length))
+
+  if (!outdent) {
+    const selected = text.slice(start, end)
+    if (start === end || !selected.includes('\n')) {
+      return {
+        text: `${text.slice(0, start)}  ${text.slice(end)}`,
+        selectionStart: start + 2,
+        selectionEnd: start + 2,
+      }
+    }
+
+    const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
+    const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end
+    const lineEndIdx = text.indexOf('\n', effectiveEnd)
+    const blockEnd = lineEndIdx === -1 ? text.length : lineEndIdx
+    const lines = text.slice(lineStart, blockEnd).split('\n')
+    const indented = lines.map((line) => `  ${line}`).join('\n')
+
+    return {
+      text: `${text.slice(0, lineStart)}${indented}${text.slice(blockEnd)}`,
+      selectionStart: start + 2,
+      selectionEnd: end + lines.length * 2,
+    }
+  }
+
+  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
+  const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end
+  const lineEndIdx = text.indexOf('\n', effectiveEnd)
+  const blockEnd = lineEndIdx === -1 ? text.length : lineEndIdx
+  const lines = text.slice(lineStart, blockEnd).split('\n')
+
+  let firstLineRemoved = 0
+  let totalRemoved = 0
+  const outdentedLines = lines.map((line, index) => {
+    let remove = 0
+    if (line.startsWith('  ')) {
+      remove = 2
+    } else if (line.startsWith(' ') || line.startsWith('\t')) {
+      remove = 1
+    }
+    if (index === 0) firstLineRemoved = remove
+    totalRemoved += remove
+    return line.slice(remove)
+  })
+
+  const nextStart = Math.max(lineStart, start - firstLineRemoved)
+  const lastLineOldStart = blockEnd - lines[lines.length - 1].length
+  let nextEnd: number
+  if (end >= lastLineOldStart && end <= blockEnd) {
+    const lastLineNewStart =
+      lineStart + outdentedLines.slice(0, -1).reduce((sum, line) => sum + line.length + 1, 0)
+    const lastRemoved =
+      lines[lines.length - 1].length - outdentedLines[outdentedLines.length - 1].length
+    nextEnd = lastLineNewStart + Math.max(0, end - lastLineOldStart - lastRemoved)
+  } else {
+    nextEnd = Math.max(nextStart, end - totalRemoved)
+  }
+
+  return {
+    text: `${text.slice(0, lineStart)}${outdentedLines.join('\n')}${text.slice(blockEnd)}`,
+    selectionStart: nextStart,
+    selectionEnd: Math.max(nextStart, nextEnd),
+  }
+}

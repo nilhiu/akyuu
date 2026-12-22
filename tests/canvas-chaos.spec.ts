@@ -257,9 +257,55 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
 
-  // 1. Author valid YAML, then break it mid-edit and confirm calm error + last valid schema kept
+  // 1. Author YAML using Tab / Shift+Tab / Escape directly inside the textarea
   const requestCol = page.getByRole('region', { name: 'Request column' })
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
+  await reqYaml.click()
+  await page.keyboard.type('profile:')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(reqYaml).toBeFocused()
+  await page.keyboard.type('role: admin')
+  await expect(reqYaml).toHaveValue('profile:\n  role: admin')
+
+  // Shift+Tab outdents the line while keeping focus; Tab re-indents; Escape blurs cleanly
+  await page.keyboard.press('Shift+Tab')
+  await expect(reqYaml).toBeFocused()
+  await expect(reqYaml).toHaveValue('profile:\nrole: admin')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Tab')
+  await expect(reqYaml).toHaveValue('profile:\n  role: admin')
+  await page.keyboard.press('Escape')
+  await expect(reqYaml).not.toBeFocused()
+
+  const savedAfterTab = await page.evaluate(() => window.localStorage.getItem('akyuu:draft'))
+  const tabDoc = JSON.parse(savedAfterTab!) as {
+    paths: Record<
+      string,
+      {
+        get?: {
+          requestBody?: {
+            content?: Record<
+              string,
+              {
+                schema?: {
+                  properties?: {
+                    profile?: { properties?: { role?: { type?: string } } }
+                  }
+                }
+              }
+            >
+          }
+        }
+      }
+    >
+  }
+  expect(
+    tabDoc.paths['/hello']?.get?.requestBody?.content?.['application/json']?.schema?.properties
+      ?.profile?.properties?.role?.type,
+  ).toBe('string')
+
+  // Break YAML mid-edit and confirm calm error + last valid schema kept
   await reqYaml.fill('title: hello\ncount: 3\n')
   await reqYaml.blur()
 
