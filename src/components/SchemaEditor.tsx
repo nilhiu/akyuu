@@ -1,15 +1,13 @@
+import { useMemo, useState } from 'react'
 import { useDroppable } from '@dnd-kit/react'
 import { cn } from 'cn'
 import {
   AlertTriangle,
   Link2,
   Pencil,
-  Plus,
   RotateCcw,
-  Trash2,
   Unlink,
 } from 'lucide-react'
-import { CommitInput } from '@/components/CommitInput'
 import {
   TEMPLATE_DRAG_TYPE,
   ownerKey,
@@ -17,208 +15,37 @@ import {
 } from '@/components/dnd'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
-  FIELD_TYPES,
+  collectReferencedTemplates,
+  getExampleAtOwner,
   getSchemaAtOwner,
-  getSchemaPrimaryType,
   isDanglingSchemaRef,
   parseSchemaRef,
-  type FieldType,
   type SchemaObject,
   type SchemaOwner,
 } from '@/lib/openapi'
-import { useDraftStore } from '@/lib/store'
+import { schemaToExampleYaml } from '@/lib/schemaYaml'
+import { draftStore, useDraftStore } from '@/lib/store'
 
-function FieldRow({
-  owner,
-  fieldName,
-  propSchema,
-  isRequired,
-  isDraggingTemplate,
-}: {
-  owner: SchemaOwner
-  fieldName: string
-  propSchema: SchemaObject
-  isRequired: boolean
-  isDraggingTemplate: boolean
-}) {
-  const doc = useDraftStore((s) => s.doc)
-  const renameSchemaProperty = useDraftStore((s) => s.renameSchemaProperty)
-  const updateSchemaProperty = useDraftStore((s) => s.updateSchemaProperty)
-  const toggleSchemaPropertyRequired = useDraftStore((s) => s.toggleSchemaPropertyRequired)
-  const removeSchemaProperty = useDraftStore((s) => s.removeSchemaProperty)
-  const selectTemplate = useDraftStore((s) => s.selectTemplate)
-  const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+const YAML_PLACEHOLDER = `name: ""
+location: unquoted string
+age: 12
+size: 54.2
+nested:
+  nest:
+    int: 2
+    st: st`
 
-  const dropData: CanvasDropData = {
-    kind: 'schema-field',
-    owner,
-    fieldName,
-  }
-  const { ref, isDropTarget } = useDroppable({
-    id: `field:${ownerKey(owner)}:${fieldName}`,
-    accept: TEMPLATE_DRAG_TYPE,
-    collisionPriority: 3,
-    data: dropData,
-  })
+function yamlInputLabel(owner: SchemaOwner): string {
+  if (owner.kind === 'request') return 'Request body YAML schema'
+  if (owner.kind === 'response') return `Response ${owner.statusCode} YAML schema`
+  return `Template ${owner.name} YAML schema`
+}
 
-  const directRefName = parseSchemaRef(propSchema.$ref)
-  const directDangling = isDanglingSchemaRef(doc, propSchema)
-  const primaryType = getSchemaPrimaryType(propSchema)
-  const itemRefName = parseSchemaRef(propSchema.items?.$ref)
-  const itemDangling = isDanglingSchemaRef(doc, propSchema.items)
-  const itemType = getSchemaPrimaryType(propSchema.items)
-
-  return (
-    <div
-      ref={ref}
-      aria-label={`Field ${fieldName}`}
-      className={cn(
-        'rounded-md border p-2 transition-colors',
-        isDropTarget
-          ? 'border-primary bg-primary/10 ring-2 ring-primary/25'
-          : isDraggingTemplate
-            ? 'border-dashed border-ring/70 bg-muted/20'
-            : 'border-border bg-background',
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <CommitInput
-          value={fieldName}
-          ariaLabel={`Field name ${fieldName}`}
-          placeholder="fieldName"
-          className="min-w-28 flex-1"
-          inputClassName="h-7 font-mono text-xs"
-          onCommit={(next) => renameSchemaProperty(owner, fieldName, next)}
-        />
-
-        {propSchema.$ref ? (
-          <div className="flex items-center gap-1">
-            <Badge
-              variant={directDangling ? 'warning' : 'outline'}
-              className="gap-1 font-mono"
-            >
-              <Link2 className="size-3" />
-              {directRefName ?? propSchema.$ref}
-              {directDangling ? ' (missing)' : ''}
-            </Badge>
-            {directRefName && !directDangling && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Open template ${directRefName}`}
-                onClick={() => selectTemplate(directRefName)}
-              >
-                <Pencil className="size-3" />
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={`Unlink ref on ${fieldName}`}
-              onClick={() => updateSchemaProperty(owner, fieldName, { clearRef: true })}
-            >
-              <Unlink className="size-3" />
-            </Button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1">
-            <select
-              aria-label={`Field type for ${fieldName}`}
-              value={primaryType}
-              onChange={(e) =>
-                updateSchemaProperty(owner, fieldName, { type: e.target.value as FieldType })
-              }
-              className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-            >
-              {FIELD_TYPES.map((typeOption) => (
-                <option key={typeOption} value={typeOption}>
-                  {typeOption}
-                </option>
-              ))}
-            </select>
-
-            {primaryType === 'array' && (
-              <>
-                <span className="text-[11px] text-muted-foreground">of</span>
-                {propSchema.items?.$ref ? (
-                  <div className="flex items-center gap-1">
-                    <Badge
-                      variant={itemDangling ? 'warning' : 'outline'}
-                      className="gap-1 font-mono"
-                    >
-                      <Link2 className="size-3" />
-                      {itemRefName ?? propSchema.items.$ref}
-                    </Badge>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Clear item ref on ${fieldName}`}
-                      onClick={() => updateSchemaProperty(owner, fieldName, { itemType: 'string' })}
-                    >
-                      <Unlink className="size-3" />
-                    </Button>
-                  </div>
-                ) : (
-                  <select
-                    aria-label={`Array item type for ${fieldName}`}
-                    value={itemType}
-                    onChange={(e) =>
-                      updateSchemaProperty(owner, fieldName, {
-                        itemType: e.target.value as FieldType,
-                      })
-                    }
-                    className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-                  >
-                    {FIELD_TYPES.filter((t) => t !== 'array').map((typeOption) => (
-                      <option key={typeOption} value={typeOption}>
-                        {typeOption}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-muted-foreground select-none">
-          <input
-            type="checkbox"
-            aria-label={`Required ${fieldName}`}
-            checked={isRequired}
-            onChange={() => toggleSchemaPropertyRequired(owner, fieldName)}
-            className="size-3.5 accent-primary"
-          />
-          Req
-        </label>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`Remove field ${fieldName}`}
-          className="text-muted-foreground hover:text-destructive"
-          onClick={() => removeSchemaProperty(owner, fieldName)}
-        >
-          <Trash2 className="size-3" />
-        </Button>
-      </div>
-
-      <Input
-        aria-label={`Description for ${fieldName}`}
-        value={propSchema.description ?? ''}
-        placeholder="Description (optional)"
-        className="mt-1.5 h-7 text-xs"
-        onChange={(e) => updateSchemaProperty(owner, fieldName, { description: e.target.value })}
-        onBlur={flushTypingBatch}
-      />
-    </div>
-  )
+function yamlDropLabel(owner: SchemaOwner): string {
+  if (owner.kind === 'request') return 'Request body YAML drop zone'
+  if (owner.kind === 'response') return `Response ${owner.statusCode} YAML drop zone`
+  return `Template ${owner.name} YAML drop zone`
 }
 
 export function SchemaEditor({
@@ -233,32 +60,88 @@ export function SchemaEditor({
   dropZoneLabel: string
 }) {
   const doc = useDraftStore((s) => s.doc)
-  const addSchemaProperty = useDraftStore((s) => s.addSchemaProperty)
+  const applySchemaYaml = useDraftStore((s) => s.applySchemaYaml)
+  const insertSchemaRefField = useDraftStore((s) => s.insertSchemaRefField)
   const linkSchemaRef = useDraftStore((s) => s.linkSchemaRef)
   const detachSchemaRef = useDraftStore((s) => s.detachSchemaRef)
   const clearSchemaRef = useDraftStore((s) => s.clearSchemaRef)
   const recreateMissingTemplate = useDraftStore((s) => s.recreateMissingTemplate)
   const selectTemplate = useDraftStore((s) => s.selectTemplate)
+  const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+
+  const ownerId = ownerKey(owner)
+  const schema = getSchemaAtOwner(doc, owner)
+  const example = getExampleAtOwner(doc, owner)
+  const externalYaml = useMemo(() => schemaToExampleYaml(schema, example), [schema, example])
+
+  const [localEdit, setLocalEdit] = useState<{
+    ownerId: string
+    text: string
+    error: string | null
+    syncedSchema: SchemaObject | undefined
+    syncedExample: unknown
+  } | null>(null)
+
+  const isLocalCurrent =
+    localEdit !== null &&
+    localEdit.ownerId === ownerId &&
+    localEdit.syncedSchema === schema &&
+    localEdit.syncedExample === example
+
+  const displayText = isLocalCurrent ? localEdit.text : externalYaml
+  const parseError = isLocalCurrent ? localEdit.error : null
 
   const bodyDropData: CanvasDropData = {
     kind: 'schema-body',
     owner,
   }
-  const { ref: bodyDropRef, isDropTarget } = useDroppable({
-    id: `body:${ownerKey(owner)}`,
+  const { ref: bodyDropRef, isDropTarget: isBodyDropTarget } = useDroppable({
+    id: `body:${ownerId}`,
     accept: TEMPLATE_DRAG_TYPE,
     disabled: !allowRootRef,
-    collisionPriority: 1,
+    collisionPriority: 2,
     data: bodyDropData,
   })
 
-  const schema = getSchemaAtOwner(doc, owner)
+  const yamlDropData: CanvasDropData = {
+    kind: 'schema-yaml-insert',
+    owner,
+  }
+  const { ref: yamlDropRef, isDropTarget: isYamlDropTarget } = useDroppable({
+    id: `yaml:${ownerId}`,
+    accept: TEMPLATE_DRAG_TYPE,
+    disabled: Boolean(allowRootRef && schema?.$ref),
+    collisionPriority: 3,
+    data: yamlDropData,
+  })
+
   const templateNames = Object.keys(doc.components?.schemas ?? {})
   const linkedRefName = parseSchemaRef(schema?.$ref)
   const dangling = isDanglingSchemaRef(doc, schema)
   const linkedTemplate = linkedRefName ? doc.components?.schemas?.[linkedRefName] : undefined
-  const properties = Object.entries(schema?.properties ?? {})
-  const requiredSet = new Set(schema?.required ?? [])
+  const linkedPreviewYaml = useMemo(
+    () =>
+      linkedTemplate
+        ? schemaToExampleYaml(linkedTemplate, linkedTemplate.examples?.[0])
+        : '',
+    [linkedTemplate],
+  )
+  const referencedTemplates = useMemo(
+    () => collectReferencedTemplates(doc, schema),
+    [doc, schema],
+  )
+
+  const handleYamlChange = (nextText: string) => {
+    const result = applySchemaYaml(owner, nextText)
+    const latestDoc = draftStore.getState().doc
+    setLocalEdit({
+      ownerId,
+      text: nextText,
+      error: result.ok ? null : result.error,
+      syncedSchema: getSchemaAtOwner(latestDoc, owner),
+      syncedExample: getExampleAtOwner(latestDoc, owner),
+    })
+  }
 
   if (allowRootRef && schema?.$ref) {
     return (
@@ -267,7 +150,7 @@ export function SchemaEditor({
         aria-label={dropZoneLabel}
         className={cn(
           'rounded-lg border p-3 transition-colors',
-          isDropTarget
+          isBodyDropTarget
             ? 'border-primary bg-primary/10 ring-2 ring-primary/25'
             : dangling
               ? 'border-amber-300 bg-amber-50/70'
@@ -341,41 +224,26 @@ export function SchemaEditor({
 
         {linkedTemplate && (
           <div className="mt-2.5 rounded-md border border-border/70 bg-background/80 p-2">
-            {Object.keys(linkedTemplate.properties ?? {}).length === 0 ? (
-              <p className="text-[11px] text-muted-foreground">Template has no fields yet.</p>
+            {linkedPreviewYaml.length === 0 ? (
+              <p className="text-[11px] text-muted-foreground">Template has no schema yet.</p>
             ) : (
-              <ul className="space-y-1 text-xs">
-                {Object.entries(linkedTemplate.properties ?? {}).map(([key, prop]) => {
-                  const subRef = parseSchemaRef(prop.$ref)
-                  const typeLabel = subRef
-                    ? `$ref ${subRef}`
-                    : prop.type === 'array'
-                      ? `${parseSchemaRef(prop.items?.$ref) ?? getSchemaPrimaryType(prop.items)}[]`
-                      : getSchemaPrimaryType(prop)
-                  const isReq = linkedTemplate.required?.includes(key)
-                  return (
-                    <li key={key} className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                      <span className="truncate">
-                        {key}
-                        {isReq ? <span className="text-destructive">*</span> : null}
-                      </span>
-                      <span className="text-muted-foreground">{typeLabel}</span>
-                    </li>
-                  )
-                })}
-              </ul>
+              <pre className="max-h-40 overflow-auto font-mono text-[11px] leading-relaxed text-foreground">
+                {linkedPreviewYaml}
+              </pre>
             )}
           </div>
         )}
 
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {isDropTarget
+          {isBodyDropTarget
             ? 'Release to swap linked template'
             : 'Drop another template here to replace this $ref.'}
         </p>
       </div>
     )
   }
+
+  const schemaJsonPreview = schema ? JSON.stringify(schema, null, 2) : null
 
   return (
     <div className="space-y-2">
@@ -384,8 +252,8 @@ export function SchemaEditor({
           ref={bodyDropRef}
           aria-label={dropZoneLabel}
           className={cn(
-            'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2.5 text-xs transition-colors',
-            isDropTarget
+            'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-xs transition-colors',
+            isBodyDropTarget
               ? 'border-primary bg-primary/10 text-foreground ring-2 ring-primary/25'
               : isDraggingTemplate
                 ? 'border-primary/70 bg-primary/5 text-foreground'
@@ -393,9 +261,9 @@ export function SchemaEditor({
           )}
         >
           <span>
-            {isDropTarget
+            {isBodyDropTarget
               ? 'Release to link template ($ref)'
-              : 'Drop a template here to link $ref'}
+              : 'Drop a template here to link entire body ($ref)'}
           </span>
           {templateNames.length > 0 && (
             <select
@@ -419,37 +287,130 @@ export function SchemaEditor({
         </div>
       )}
 
-      {properties.length > 0 && (
-        <div className="space-y-1.5">
-          {properties.map(([fieldName, propSchema]) => (
-            <FieldRow
-              key={fieldName}
-              owner={owner}
-              fieldName={fieldName}
-              propSchema={propSchema}
-              isRequired={requiredSet.has(fieldName)}
-              isDraggingTemplate={isDraggingTemplate}
-            />
-          ))}
+      <div
+        ref={yamlDropRef}
+        aria-label={yamlDropLabel(owner)}
+        className={cn(
+          'rounded-lg border p-2 transition-colors',
+          isYamlDropTarget
+            ? 'border-primary bg-primary/10 ring-2 ring-primary/25'
+            : isDraggingTemplate
+              ? 'border-dashed border-ring/80 bg-muted/20'
+              : parseError
+                ? 'border-amber-400 bg-amber-50/40'
+                : 'border-border bg-background',
+        )}
+      >
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-muted-foreground">
+            {isYamlDropTarget
+              ? 'Release to insert $ref field'
+              : 'Write YAML or paste JSON example'}
+          </span>
+          {templateNames.length > 0 && (
+            <select
+              aria-label={`Insert template ref for ${dropZoneLabel}`}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  insertSchemaRefField(owner, e.target.value)
+                }
+              }}
+              className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring"
+            >
+              <option value="">Insert $ref...</option>
+              {templateNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <textarea
+          aria-label={yamlInputLabel(owner)}
+          aria-invalid={parseError ? true : undefined}
+          value={displayText}
+          placeholder={YAML_PLACEHOLDER}
+          spellCheck={false}
+          rows={owner.kind === 'template' ? 12 : 8}
+          onChange={(e) => handleYamlChange(e.target.value)}
+          onBlur={flushTypingBatch}
+          className="w-full resize-y rounded-md border border-input bg-card px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+        />
+
+        {parseError && (
+          <p
+            role="status"
+            className="mt-1.5 flex items-start gap-1.5 text-[11px] text-amber-800"
+          >
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+              YAML parse error (last valid schema kept): {parseError}
+            </span>
+          </p>
+        )}
+
+        <p className="mt-1.5 text-[11px] text-muted-foreground">
+          Use <code className="font-mono">{'$ref: TemplateName'}</code> or drag a template here to
+          nest a reference.
+        </p>
+      </div>
+
+      {referencedTemplates.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {referencedTemplates.map((refInfo) =>
+            refInfo.dangling ? (
+              <div
+                key={refInfo.name}
+                className="flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50/70 px-2 py-0.5 text-[11px] text-amber-900"
+              >
+                <AlertTriangle className="size-3 shrink-0" />
+                <span className="font-mono">Missing template: {refInfo.name}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => recreateMissingTemplate(refInfo.name)}
+                >
+                  <RotateCcw className="size-3" />
+                  Recreate
+                </Button>
+              </div>
+            ) : (
+              <Badge
+                key={refInfo.name}
+                variant="outline"
+                className="gap-1 pr-1 font-mono text-[11px]"
+              >
+                <Link2 className="size-3" />
+                <span>{refInfo.name}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Open template ${refInfo.name}`}
+                  onClick={() => selectTemplate(refInfo.name)}
+                >
+                  <Pencil className="size-3" />
+                </Button>
+              </Badge>
+            ),
+          )}
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          onClick={() => addSchemaProperty(owner)}
-        >
-          <Plus className="size-3" />
-          Add field
-        </Button>
-        {!allowRootRef && (
-          <span className="text-[11px] text-muted-foreground">
-            Drop a sidebar template onto any field to nest a <code className="font-mono">$ref</code>
-          </span>
-        )}
-      </div>
+      {schemaJsonPreview && (
+        <details className="rounded-md border border-border/70 bg-muted/20 px-2.5 py-1.5 text-[11px]">
+          <summary className="cursor-pointer font-medium text-muted-foreground select-none">
+            Preview OpenAPI schema
+          </summary>
+          <pre className="mt-2 max-h-56 overflow-auto rounded bg-background p-2 font-mono text-[11px] leading-relaxed text-foreground">
+            {schemaJsonPreview}
+          </pre>
+        </details>
+      )}
     </div>
   )
 }

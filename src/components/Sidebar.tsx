@@ -5,18 +5,19 @@ import { MethodBadge } from '@/components/MethodBadge'
 import { TEMPLATE_DRAG_TYPE, type TemplateDragData } from '@/components/dnd'
 import { Button } from '@/components/ui/button'
 import { findSchemaRefUsages, getPathMethods } from '@/lib/openapi'
+import { describeSchemaBrief } from '@/lib/schemaYaml'
 import { useDraftStore } from '@/lib/store'
 
 function DraggableTemplateItem({
   name,
-  fieldCount,
+  schemaBrief,
   usageCount,
   isSelected,
   onEdit,
   onDelete,
 }: {
   name: string
-  fieldCount: number
+  schemaBrief: string
   usageCount: number
   isSelected: boolean
   onEdit: () => void
@@ -49,7 +50,7 @@ function DraggableTemplateItem({
       <div className="min-w-0 flex-1" onClick={onEdit}>
         <p className="truncate font-mono text-xs font-medium">{name}</p>
         <p className="text-[11px] text-muted-foreground">
-          {fieldCount} {fieldCount === 1 ? 'field' : 'fields'}
+          {schemaBrief}
           {usageCount > 0 ? ` · ${usageCount} ${usageCount === 1 ? 'ref' : 'refs'}` : ''}
         </p>
       </div>
@@ -191,7 +192,7 @@ export function Sidebar() {
           </Button>
         </div>
         <p className="mb-2 text-[11px] text-muted-foreground">
-          Drag a template onto a Request, Response, or field to link a{' '}
+          Drag a template onto a Request, Response, or YAML editor to link a{' '}
           <code className="font-mono">$ref</code>.
         </p>
 
@@ -202,14 +203,14 @@ export function Sidebar() {
         ) : (
           <div role="list" className="flex flex-col gap-1.5">
             {templateEntries.map(([name, schema]) => {
-              const fieldCount = Object.keys(schema.properties ?? {}).length
+              const schemaBrief = describeSchemaBrief(schema)
               const usageCount = findSchemaRefUsages(doc, name).length
               const isSelected = activeView === 'template' && selectedTemplate === name
               return (
                 <DraggableTemplateItem
                   key={name}
                   name={name}
-                  fieldCount={fieldCount}
+                  schemaBrief={schemaBrief}
                   usageCount={usageCount}
                   isSelected={isSelected}
                   onEdit={() => selectTemplate(name)}

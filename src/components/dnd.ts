@@ -15,9 +15,8 @@ export type CanvasDropData =
       [key: string]: unknown
     }
   | {
-      kind: 'schema-field'
+      kind: 'schema-yaml-insert'
       owner: SchemaOwner
-      fieldName: string
       [key: string]: unknown
     }
 
@@ -33,7 +32,7 @@ export function isTemplateDragData(data: unknown): data is TemplateDragData {
 export function isCanvasDropData(data: unknown): data is CanvasDropData {
   if (typeof data !== 'object' || data === null) return false
   const kind = (data as { kind?: unknown }).kind
-  return kind === 'schema-body' || kind === 'schema-field'
+  return kind === 'schema-body' || kind === 'schema-yaml-insert'
 }
 
 export function ownerKey(owner: SchemaOwner): string {

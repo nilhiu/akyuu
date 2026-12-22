@@ -88,13 +88,13 @@ export function TemplateEditor({
 
           <div className="space-y-2">
             <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Fields
+              Schema (YAML or JSON example)
             </h2>
             <SchemaEditor
               owner={{ kind: 'template', name }}
               isDraggingTemplate={isDraggingTemplate}
               allowRootRef={false}
-              dropZoneLabel={`Template ${name} fields`}
+              dropZoneLabel={`Template ${name} schema`}
             />
           </div>
 
@@ -105,7 +105,7 @@ export function TemplateEditor({
             {usages.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 Not referenced yet. Switch to a path and drag this template from the sidebar onto a
-                Request, Response, or field.
+                Request, Response, or YAML editor.
               </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
