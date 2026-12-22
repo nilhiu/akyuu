@@ -40,12 +40,13 @@ Follow a minified Git Flow with regular categorical commits, Pull Requests, and 
 *Owned by the Architect. Update only when the Architect ratifies a decision.*
 
 - **Delivery target**: Pure static web application (`base: './'`; client-side only; zero required backend; hostable on any static file host).
-- **Core interaction**: Visual drag-and-drop creation and editing of OpenAPI `3.1` specifications (no embedded code editor for now).
+- **Workspace & interaction**: Left sidebar for Paths and draggable Schema Templates (`components.schemas`); main workspace renders one active path as a 3-column canvas (`Method` | `Request` | `Responses`) driven by the selected HTTP method in Column 1, or a full-width Template Editor when editing a template (no embedded code editor for now).
+- **Templates & `$ref`**: Draggable `components.schemas` templates link as live `{ "$ref": "#/components/schemas/<Name>" }` onto Request bodies, Response bodies, or individual fields; inline fields, headers, and parameters are edited directly in forms.
 - **App & build**: React + TypeScript + Vite, managed with `npm`.
 - **Styling & UI**: Tailwind CSS v4 + `shadcn/ui` (used lightly for initial UI; keep domain logic decoupled so styling can change later).
 - **Drag-and-drop**: `@dnd-kit/react` (pin exact version in `package.json`; guarantee cancel, blur, and `Escape` cleanup).
-- **State & undo**: Zustand + `immer` + `zundo` (`temporal(immer(...))`, tracking OpenAPI document state only; batch/pause across drags and typing).
-- **Persistence & I/O**: `localStorage` (corruption-tolerant on load) + JSON/YAML file import and export.
+- **State & undo**: Plain OpenAPI `3.1` JS object stored directly in Zustand + `immer` + `zundo` (`temporal(immer(...))`) as the single source of truth so unknown sibling keys (`x-*`, etc.) survive automatically; UI selection and storage recovery stay outside undo history, with batching across typing bursts and pause/resume across drags.
+- **Persistence & I/O**: `localStorage` (`akyuu:draft`, corruption-tolerant on load with raw payload inspection and explicit reset) + JSON/YAML file import and export (next slice).
 - **OpenAPI tooling**: `yaml` for serialization/parsing; `@scalar/openapi-parser` strictly as an async, debounced background observer for non-blocking warnings.
 - **Testing**: `@playwright/test` as the single test runner—behavior-first black-box checks on pure OpenAPI `3.1` data/store transforms, and observe-after browser + chaos probes on visual UI slices.
 - **CI & deployment**: GitHub Actions (`.github/workflows/pr-check.yml`) runs deterministic checks (`npm ci`, `typecheck`, `lint`, `build`, `test`) on Pull Requests targeting `main` only; Cloudflare Pages builds and deploys `dist/` directly from `main` (Node `24` via `.node-version`).
