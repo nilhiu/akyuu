@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { validate } from '@scalar/openapi-parser'
 import {
+  collectReferencedTemplates,
   createEmptyDocument,
   findSchemaRefUsages,
   isDanglingSchemaRef,
@@ -35,7 +36,7 @@ function createMemoryStorage(initial: Record<string, string> = {}): StorageLike 
   }
 }
 
-test('assembles a valid plain OpenAPI 3.1 document across paths, methods, params, bodies, responses, and headers', async () => {
+test('assembles a valid plain OpenAPI 3.1 document from YAML/JSON bodies, paths, methods, params, and headers', async () => {
   const store = createDraftStore({ initialDoc: createEmptyDocument() })
   const actions = store.getState()
 
@@ -71,11 +72,22 @@ test('assembles a valid plain OpenAPI 3.1 document across paths, methods, params
     method: 'post',
     mediaType: 'application/json',
   }
-  actions.addSchemaProperty(reqOwner, 'title', 'string')
-  actions.toggleSchemaPropertyRequired(reqOwner, 'title')
-  actions.addSchemaProperty(reqOwner, 'pages', 'integer')
-  actions.addSchemaProperty(reqOwner, 'tags', 'array')
-  actions.updateSchemaProperty(reqOwner, 'tags', { itemType: 'string' })
+  const reqRes = actions.applySchemaYaml(
+    reqOwner,
+    [
+      'title: ""',
+      'pages: 320',
+      'rating: 4.8',
+      'tags:',
+      '  - fiction',
+      'nested:',
+      '  nest:',
+      '    int: 2',
+      '    st: st',
+    ].join('\n'),
+  )
+  expect(reqRes.ok).toBe(true)
+  actions.flushTypingBatch()
 
   actions.addResponse(path, 'post', '201')
   actions.updateResponseMeta(path, 'post', '201', { description: 'Created' })
@@ -92,8 +104,9 @@ test('assembles a valid plain OpenAPI 3.1 document across paths, methods, params
     statusCode: '201',
     mediaType: 'application/json',
   }
-  actions.addSchemaProperty(resOwner, 'id', 'string')
-  actions.toggleSchemaPropertyRequired(resOwner, 'id')
+  const resParsed = actions.applySchemaYaml(resOwner, '{"id": "bk_1", "created": true}')
+  expect(resParsed.ok).toBe(true)
+  actions.flushTypingBatch()
 
   const doc = store.getState().doc
   expect(doc.openapi).toBe('3.1.0')
@@ -115,14 +128,35 @@ test('assembles a valid plain OpenAPI 3.1 document across paths, methods, params
       schema: { type: 'string' },
     },
   ])
-  expect(postOp?.requestBody?.content?.['application/json']?.schema).toEqual({
-    type: 'object',
-    properties: {
-      title: { type: 'string' },
-      pages: { type: 'integer' },
-      tags: { type: 'array', items: { type: 'string' } },
+  expect(postOp?.requestBody?.content?.['application/json']).toEqual({
+    schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        pages: { type: 'integer' },
+        rating: { type: 'number' },
+        tags: { type: 'array', items: { type: 'string' } },
+        nested: {
+          type: 'object',
+          properties: {
+            nest: {
+              type: 'object',
+              properties: {
+                int: { type: 'integer' },
+                st: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
     },
-    required: ['title'],
+    example: {
+      title: '',
+      pages: 320,
+      rating: 4.8,
+      tags: ['fiction'],
+      nested: { nest: { int: 2, st: 'st' } },
+    },
   })
   expect(postOp?.responses?.['201']).toEqual({
     description: 'Created',
@@ -138,8 +172,12 @@ test('assembles a valid plain OpenAPI 3.1 document across paths, methods, params
           type: 'object',
           properties: {
             id: { type: 'string' },
+            created: { type: 'boolean' },
           },
-          required: ['id'],
+        },
+        example: {
+          id: 'bk_1',
+          created: true,
         },
       },
     },
@@ -150,7 +188,7 @@ test('assembles a valid plain OpenAPI 3.1 document across paths, methods, params
   expect(validation.errors ?? []).toEqual([])
 })
 
-test('preserves unknown OpenAPI fields and x-* vendor extensions across edits, renames, and ref links', () => {
+test('preserves unknown OpenAPI fields and x-* vendor extensions across YAML edits, renames, and ref links', () => {
   const initialDoc: OpenApiDocument = {
     openapi: '3.1.0',
     info: { title: 'Custom API', version: '0.1.0', 'x-info': 'keep-info' },
@@ -170,8 +208,14 @@ test('preserves unknown OpenAPI fields and x-* vendor extensions across edits, r
                 schema: {
                   type: 'object',
                   'x-schema': 'keep-schema',
+                  required: ['name'],
                   properties: {
-                    name: { type: 'string', 'x-prop': 'keep-prop' },
+                    name: {
+                      type: 'string',
+                      format: 'hostname',
+                      description: 'Host label',
+                      'x-prop': 'keep-prop',
+                    },
                   },
                 },
               },
@@ -208,18 +252,38 @@ test('preserves unknown OpenAPI fields and x-* vendor extensions across edits, r
   const store = createDraftStore({ initialDoc })
   const actions = store.getState()
 
+  const reqOwner: SchemaOwner = {
+    kind: 'request',
+    path: '/v2/items',
+    method: 'post',
+    mediaType: 'application/json',
+  }
+
   expect(actions.renamePath('/legacy', '/v2/items')).toEqual({ ok: true })
   actions.updateOperationMeta('/v2/items', 'post', { summary: 'Updated' })
   actions.flushTypingBatch()
+
+  // Edit request body YAML first and verify field metadata + x-* survive
+  expect(actions.applySchemaYaml(reqOwner, 'name: api.example.com\nretries: 3\n').ok).toBe(true)
+  actions.flushTypingBatch()
+  const afterYamlSchema =
+    store.getState().doc.paths['/v2/items']?.post?.requestBody?.content?.['application/json']
+      ?.schema
+  expect(afterYamlSchema?.['x-schema']).toBe('keep-schema')
+  expect(afterYamlSchema?.required).toEqual(['name'])
+  expect(afterYamlSchema?.properties?.name).toEqual({
+    type: 'string',
+    format: 'hostname',
+    description: 'Host label',
+    'x-prop': 'keep-prop',
+  })
+
   expect(actions.renameResponseStatus('/v2/items', 'post', '200', '201')).toEqual({ ok: true })
   expect(
     actions.renameResponseHeader('/v2/items', 'post', '201', 'X-Old', 'X-New'),
   ).toEqual({ ok: true })
   expect(actions.renameTemplate('Item', 'Record')).toEqual({ ok: true })
-  actions.linkSchemaRef(
-    { kind: 'request', path: '/v2/items', method: 'post', mediaType: 'application/json' },
-    'Record',
-  )
+  actions.linkSchemaRef(reqOwner, 'Record')
 
   const doc = store.getState().doc
   expect(doc['x-root']).toEqual({ custom: true })
@@ -240,11 +304,12 @@ test('preserves unknown OpenAPI fields and x-* vendor extensions across edits, r
   expect(pathItem?.post?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
     '#/components/schemas/Record',
   )
+  expect(pathItem?.post?.requestBody?.content?.['application/json']?.example).toBeUndefined()
   expect(pathItem?.post?.responses?.['201']?.['x-res']).toBe('keep-res')
   expect(pathItem?.post?.responses?.['201']?.headers?.['X-New']?.['x-hdr']).toBe('keep-hdr')
 })
 
-test('handles template $ref linking, JSON Pointer escaping, atomic rename rewiring, dangling refs, and detach', () => {
+test('handles template $ref linking (root & nested YAML), JSON Pointer escaping, atomic rename rewiring, dangling refs, and detach with examples', () => {
   const store = createDraftStore({ initialDoc: createEmptyDocument() })
   const actions = store.getState()
 
@@ -255,8 +320,17 @@ test('handles template $ref linking, JSON Pointer escaping, atomic rename rewiri
 
   actions.addTemplate(weirdName)
   const tplOwner: SchemaOwner = { kind: 'template', name: weirdName }
-  actions.addSchemaProperty(tplOwner, 'email', 'string')
-  actions.toggleSchemaPropertyRequired(tplOwner, 'email')
+  expect(actions.applySchemaYaml(tplOwner, 'email: ada@example.com\nage: 28\n').ok).toBe(true)
+  actions.flushTypingBatch()
+
+  expect(store.getState().doc.components?.schemas?.[weirdName]).toEqual({
+    type: 'object',
+    properties: {
+      email: { type: 'string' },
+      age: { type: 'integer' },
+    },
+    examples: [{ email: 'ada@example.com', age: 28 }],
+  })
 
   actions.addPath('/accounts')
   actions.addMethod('/accounts', 'post')
@@ -276,14 +350,29 @@ test('handles template $ref linking, JSON Pointer escaping, atomic rename rewiri
     mediaType: 'application/json',
   }
 
-  // Link template at body level on request, and inside properties + array items on response
+  // Link template at body level on request, and deeply nested + array items + insert helper on response
   actions.linkSchemaRef(reqOwner, weirdName)
-  actions.addSchemaProperty(resOwner, 'primary', 'object')
-  actions.linkFieldSchemaRef(resOwner, 'primary', weirdName)
-  actions.addSchemaProperty(resOwner, 'members', 'array')
-  actions.linkFieldSchemaRef(resOwner, 'members', weirdName)
+  expect(
+    actions.applySchemaYaml(
+      resOwner,
+      [
+        'id: 1',
+        'nested:',
+        '  primary:',
+        `    $ref: ${weirdName}`,
+        'members:',
+        `  - $ref: ${weirdName}`,
+      ].join('\n'),
+    ).ok,
+  ).toBe(true)
+  actions.flushTypingBatch()
 
-  expect(findSchemaRefUsages(store.getState().doc, weirdName).length).toBe(3)
+  const insertedKey = actions.insertSchemaRefField(resOwner, weirdName)
+  expect(insertedKey).toBe('userProfile1')
+
+  const usages = findSchemaRefUsages(store.getState().doc, weirdName)
+  expect(usages.length).toBe(4)
+  expect(usages.map((u) => u.field)).toEqual([undefined, 'nested.primary', 'members[]', 'userProfile1'])
 
   // Rename template -> rewires every local $ref atomically in 1 undo step
   const beforeRenameCount = store.temporal.getState().pastStates.length
@@ -297,16 +386,22 @@ test('handles template $ref linking, JSON Pointer escaping, atomic rename rewiri
   const resProps =
     afterRename.paths['/accounts']?.post?.responses?.['200']?.content?.['application/json']?.schema
       ?.properties
-  expect(resProps?.primary?.$ref).toBe('#/components/schemas/Account')
+  expect(resProps?.nested?.properties?.primary?.$ref).toBe('#/components/schemas/Account')
   expect(resProps?.members?.items?.$ref).toBe('#/components/schemas/Account')
+  expect(resProps?.userProfile1?.$ref).toBe('#/components/schemas/Account')
 
   // Deleting template intentionally leaves dangling $ref without crashing
   actions.deleteTemplate('Account')
   const afterDelete = store.getState().doc
   const reqSchema =
     afterDelete.paths['/accounts']?.post?.requestBody?.content?.['application/json']?.schema
+  const resSchema =
+    afterDelete.paths['/accounts']?.post?.responses?.['200']?.content?.['application/json']?.schema
   expect(reqSchema?.$ref).toBe('#/components/schemas/Account')
   expect(isDanglingSchemaRef(afterDelete, reqSchema)).toBe(true)
+  expect(collectReferencedTemplates(afterDelete, resSchema)).toEqual([
+    { name: 'Account', dangling: true },
+  ])
 
   // Undo restores the template and heals all dangling refs immediately
   actions.undo()
@@ -318,6 +413,12 @@ test('handles template $ref linking, JSON Pointer escaping, atomic rename rewiri
       afterUndo.paths['/accounts']?.post?.requestBody?.content?.['application/json']?.schema,
     ),
   ).toBe(false)
+  expect(
+    collectReferencedTemplates(
+      afterUndo,
+      afterUndo.paths['/accounts']?.post?.responses?.['200']?.content?.['application/json']?.schema,
+    ),
+  ).toEqual([{ name: 'Account', dangling: false }])
 
   // Delete again and recreate missing template directly
   actions.deleteTemplate('Account')
@@ -327,22 +428,26 @@ test('handles template $ref linking, JSON Pointer escaping, atomic rename rewiri
     properties: {},
   })
 
-  // Undo back to original Account with email field, then detach request body to inline copy
+  // Undo back to original Account with email + examples, then detach request body to inline copy
   actions.undo()
   actions.undo()
   actions.detachSchemaRef(reqOwner)
-  const detached =
+  const detachedMedia =
     store.getState().doc.paths['/accounts']?.post?.requestBody?.content?.['application/json']
-      ?.schema
-  expect(detached?.$ref).toBeUndefined()
-  expect(detached?.properties?.email?.type).toBe('string')
+  expect(detachedMedia?.schema?.$ref).toBeUndefined()
+  expect(detachedMedia?.schema?.properties?.email?.type).toBe('string')
+  expect(detachedMedia?.schema?.examples).toBeUndefined()
+  expect(detachedMedia?.example).toEqual({ email: 'ada@example.com', age: 28 })
 
   // Editing detached copy must not mutate the template
-  actions.addSchemaProperty(reqOwner, 'nickname', 'string')
+  expect(actions.applySchemaYaml(reqOwner, 'email: changed@example.com\nnickname: ada\n').ok).toBe(
+    true,
+  )
+  actions.flushTypingBatch()
   expect(store.getState().doc.components?.schemas?.Account?.properties?.nickname).toBeUndefined()
 })
 
-test('rejects empty or duplicate key renames without overwriting and preserves order + required list', () => {
+test('rejects empty/duplicate renames, invalid YAML, and root template self-ref without corrupting state or undo history', () => {
   const store = createDraftStore({ initialDoc: createEmptyDocument() })
   const actions = store.getState()
 
@@ -361,21 +466,30 @@ test('rejects empty or duplicate key renames without overwriting and preserves o
   expect(actions.renameTemplate('First', 'Second')).toEqual({ ok: false, reason: 'duplicate' })
 
   const tplOwner: SchemaOwner = { kind: 'template', name: 'First' }
-  actions.addSchemaProperty(tplOwner, 'alpha', 'string')
-  actions.addSchemaProperty(tplOwner, 'beta', 'number')
-  actions.addSchemaProperty(tplOwner, 'gamma', 'boolean')
-  actions.toggleSchemaPropertyRequired(tplOwner, 'beta')
+  expect(actions.applySchemaYaml(tplOwner, 'alpha: "ok"\nbeta: 3.14\n').ok).toBe(true)
+  actions.flushTypingBatch()
 
-  expect(actions.renameSchemaProperty(tplOwner, 'beta', '')).toEqual({ ok: false, reason: 'empty' })
-  expect(actions.renameSchemaProperty(tplOwner, 'beta', 'alpha')).toEqual({
-    ok: false,
-    reason: 'duplicate',
-  })
-  expect(actions.renameSchemaProperty(tplOwner, 'beta', 'score')).toEqual({ ok: true })
+  const docBeforeInvalid = store.getState().doc
+  const historyBeforeInvalid = store.temporal.getState().pastStates.length
 
-  const schema = store.getState().doc.components?.schemas?.First
-  expect(Object.keys(schema?.properties ?? {})).toEqual(['alpha', 'score', 'gamma'])
-  expect(schema?.required).toEqual(['score'])
+  // Broken YAML does not mutate doc or push undo history
+  const badYaml = actions.applySchemaYaml(tplOwner, 'alpha: "unclosed')
+  expect(badYaml.ok).toBe(false)
+  expect(store.getState().doc).toBe(docBeforeInvalid)
+  expect(store.temporal.getState().pastStates.length).toBe(historyBeforeInvalid)
+
+  // Root self-reference on the same template is rejected cleanly
+  const selfRef = actions.applySchemaYaml(tplOwner, '$ref: First')
+  expect(selfRef.ok).toBe(false)
+  expect(store.getState().doc).toBe(docBeforeInvalid)
+
+  // Nested self-reference (tree node) is allowed
+  const nestedSelfRef = actions.applySchemaYaml(tplOwner, 'id: 1\nparent:\n  $ref: First\n')
+  expect(nestedSelfRef.ok).toBe(true)
+  actions.flushTypingBatch()
+  expect(store.getState().doc.components?.schemas?.First?.properties?.parent?.$ref).toBe(
+    '#/components/schemas/First',
+  )
 
   actions.addMethod('/a', 'get')
   actions.addResponse('/a', 'get', '200')
@@ -391,7 +505,7 @@ test('rejects empty or duplicate key renames without overwriting and preserves o
   ])
 })
 
-test('tracks only doc in Zundo history, batches typing bursts, isolates canceled drags, and reconciles selection on undo', () => {
+test('tracks only doc in Zundo history, batches YAML typing bursts, isolates canceled drags, and reconciles selection on undo', () => {
   const store = createDraftStore({ initialDoc: createEmptyDocument() })
   const actions = store.getState()
 
@@ -409,17 +523,26 @@ test('tracks only doc in Zundo history, batches typing bursts, isolates canceled
   actions.selectMethod('post')
   expect(store.temporal.getState().pastStates.length).toBe(baseHistoryLength)
 
-  // Typing burst batches into a single undo entry
-  actions.setApiInfo({ title: 'A' })
-  actions.setApiInfo({ title: 'Ak' })
-  actions.setApiInfo({ title: 'Akyuu' })
+  // Typing burst in YAML batches into a single undo entry
+  const reqOwner: SchemaOwner = {
+    kind: 'request',
+    path: '/posts',
+    method: 'post',
+    mediaType: 'application/json',
+  }
+  actions.applySchemaYaml(reqOwner, 'title: A')
+  actions.applySchemaYaml(reqOwner, 'title: Ak')
+  actions.applySchemaYaml(reqOwner, 'title: Akyuu')
   actions.flushTypingBatch()
   expect(store.temporal.getState().pastStates.length).toBe(baseHistoryLength + 1)
 
   actions.undo()
-  expect(store.getState().doc.info.title).toBe('Untitled API')
+  expect(store.getState().doc.paths['/posts']?.post?.requestBody).toBeUndefined()
   actions.redo()
-  expect(store.getState().doc.info.title).toBe('Akyuu')
+  expect(
+    store.getState().doc.paths['/posts']?.post?.requestBody?.content?.['application/json']
+      ?.example,
+  ).toEqual({ title: 'Akyuu' })
 
   // Canceled drag pause/resume leaves history untouched
   const beforeDrag = store.temporal.getState().pastStates.length

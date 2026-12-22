@@ -8,6 +8,7 @@ import {
   createStarterDocument,
   getPathMethods,
   getSchemaAtOwner,
+  isPlainRecord,
   nextUniqueKey,
   nextUniquePath,
   parseSchemaRef,
@@ -22,6 +23,12 @@ import {
   type SchemaObject,
   type SchemaOwner,
 } from './openapi'
+import {
+  parseSchemaYaml,
+  preserveSchemaMetadata,
+  suggestRefFieldName,
+  type ParseSchemaYamlResult,
+} from './schemaYaml'
 import {
   getBrowserStorage,
   loadDraftFromStorage,
@@ -159,23 +166,9 @@ export interface DraftStoreState {
   ) => void
 
   // Unified schemas & $ref operations (Request body, Response body, Templates)
-  addSchemaProperty: (owner: SchemaOwner, fieldName?: string, type?: FieldType) => string | null
-  renameSchemaProperty: (owner: SchemaOwner, oldName: string, nextName: string) => RenameResult
-  updateSchemaProperty: (
-    owner: SchemaOwner,
-    fieldName: string,
-    patch: {
-      type?: FieldType
-      itemType?: FieldType
-      description?: string
-      format?: string
-      clearRef?: boolean
-    },
-  ) => void
-  toggleSchemaPropertyRequired: (owner: SchemaOwner, fieldName: string) => void
-  removeSchemaProperty: (owner: SchemaOwner, fieldName: string) => void
+  applySchemaYaml: (owner: SchemaOwner, yamlText: string) => ParseSchemaYamlResult
+  insertSchemaRefField: (owner: SchemaOwner, templateName: string) => string | null
   linkSchemaRef: (owner: SchemaOwner, templateName: string) => void
-  linkFieldSchemaRef: (owner: SchemaOwner, fieldName: string, templateName: string) => void
   detachSchemaRef: (owner: SchemaOwner) => void
   clearSchemaRef: (owner: SchemaOwner) => void
 
@@ -229,62 +222,26 @@ function reconcileSelection(state: DraftStoreState) {
   }
 }
 
-function ensureInlineObjectSchema(doc: OpenApiDocument, owner: SchemaOwner): SchemaObject | null {
+type ExampleUpdate = { hasExample: true; example: unknown } | { hasExample: false }
+
+function setSchemaAndExampleAtOwner(
+  doc: OpenApiDocument,
+  owner: SchemaOwner,
+  nextSchema: SchemaObject,
+  exampleUpdate?: ExampleUpdate,
+) {
   if (owner.kind === 'template') {
     doc.components ??= {}
     doc.components.schemas ??= {}
-    const existing = doc.components.schemas[owner.name]
-    if (!existing) return null
-    if (!existing.type && !existing.$ref) existing.type = 'object'
-    existing.properties ??= {}
-    return existing
-  }
-
-  const op = doc.paths[owner.path]?.[owner.method]
-  if (!op) return null
-
-  if (owner.kind === 'request') {
-    op.requestBody ??= {}
-    op.requestBody.content ??= {}
-    op.requestBody.content[owner.mediaType] ??= {}
-    const mediaObj = op.requestBody.content[owner.mediaType]
-    if (!mediaObj.schema || mediaObj.schema.$ref) {
-      mediaObj.schema = {
-        ...preserveUnknownSchemaKeys(mediaObj.schema),
-        type: 'object',
-        properties: {},
+    const copy: SchemaObject = { ...nextSchema }
+    if (exampleUpdate) {
+      if (exampleUpdate.hasExample) {
+        copy.examples = [exampleUpdate.example]
+      } else {
+        delete copy.examples
       }
-    } else {
-      mediaObj.schema.type ??= 'object'
-      mediaObj.schema.properties ??= {}
     }
-    return mediaObj.schema
-  }
-
-  op.responses ??= {}
-  op.responses[owner.statusCode] ??= { description: '' }
-  const response = op.responses[owner.statusCode]
-  response.content ??= {}
-  response.content[owner.mediaType] ??= {}
-  const mediaObj = response.content[owner.mediaType]
-  if (!mediaObj.schema || mediaObj.schema.$ref) {
-    mediaObj.schema = {
-      ...preserveUnknownSchemaKeys(mediaObj.schema),
-      type: 'object',
-      properties: {},
-    }
-  } else {
-    mediaObj.schema.type ??= 'object'
-    mediaObj.schema.properties ??= {}
-  }
-  return mediaObj.schema
-}
-
-function setSchemaAtOwner(doc: OpenApiDocument, owner: SchemaOwner, nextSchema: SchemaObject) {
-  if (owner.kind === 'template') {
-    doc.components ??= {}
-    doc.components.schemas ??= {}
-    doc.components.schemas[owner.name] = nextSchema
+    doc.components.schemas[owner.name] = copy
     return
   }
 
@@ -295,7 +252,15 @@ function setSchemaAtOwner(doc: OpenApiDocument, owner: SchemaOwner, nextSchema: 
     op.requestBody ??= {}
     op.requestBody.content ??= {}
     op.requestBody.content[owner.mediaType] ??= {}
-    op.requestBody.content[owner.mediaType].schema = nextSchema
+    const mediaObj = op.requestBody.content[owner.mediaType]
+    mediaObj.schema = nextSchema
+    if (exampleUpdate) {
+      if (exampleUpdate.hasExample) {
+        mediaObj.example = exampleUpdate.example
+      } else {
+        delete mediaObj.example
+      }
+    }
     return
   }
 
@@ -304,7 +269,77 @@ function setSchemaAtOwner(doc: OpenApiDocument, owner: SchemaOwner, nextSchema: 
   const response = op.responses[owner.statusCode]
   response.content ??= {}
   response.content[owner.mediaType] ??= {}
-  response.content[owner.mediaType].schema = nextSchema
+  const mediaObj = response.content[owner.mediaType]
+  mediaObj.schema = nextSchema
+  if (exampleUpdate) {
+    if (exampleUpdate.hasExample) {
+      mediaObj.example = exampleUpdate.example
+    } else {
+      delete mediaObj.example
+    }
+  }
+}
+
+function clearExampleAtOwner(doc: OpenApiDocument, owner: SchemaOwner) {
+  if (owner.kind === 'template') {
+    const schema = doc.components?.schemas?.[owner.name]
+    if (schema) delete schema.examples
+    return
+  }
+  const op = doc.paths[owner.path]?.[owner.method]
+  if (!op) return
+  if (owner.kind === 'request') {
+    const mediaObj = op.requestBody?.content?.[owner.mediaType]
+    if (mediaObj) delete mediaObj.example
+    return
+  }
+  const mediaObj = op.responses?.[owner.statusCode]?.content?.[owner.mediaType]
+  if (mediaObj) delete mediaObj.example
+}
+
+function clearSchemaAndExampleAtOwner(doc: OpenApiDocument, owner: SchemaOwner) {
+  if (owner.kind === 'template') {
+    const existing = doc.components?.schemas?.[owner.name]
+    if (!existing) return
+    doc.components!.schemas![owner.name] = {
+      ...preserveSchemaMetadata(existing),
+      type: 'object',
+      properties: {},
+    }
+    return
+  }
+
+  const op = doc.paths[owner.path]?.[owner.method]
+  if (!op) return
+
+  if (owner.kind === 'request') {
+    const mediaObj = op.requestBody?.content?.[owner.mediaType]
+    if (!mediaObj) return
+    delete mediaObj.schema
+    delete mediaObj.example
+    if (owner.mediaType === DEFAULT_MEDIA_TYPE && Object.keys(mediaObj).length === 0) {
+      delete op.requestBody!.content![owner.mediaType]
+      if (Object.keys(op.requestBody!.content!).length === 0) {
+        delete op.requestBody!.content
+      }
+      if (Object.keys(op.requestBody!).length === 0) {
+        delete op.requestBody
+      }
+    }
+    return
+  }
+
+  const response = op.responses?.[owner.statusCode]
+  const mediaObj = response?.content?.[owner.mediaType]
+  if (!mediaObj) return
+  delete mediaObj.schema
+  delete mediaObj.example
+  if (owner.mediaType === DEFAULT_MEDIA_TYPE && Object.keys(mediaObj).length === 0) {
+    delete response!.content![owner.mediaType]
+    if (Object.keys(response!.content!).length === 0) {
+      delete response!.content
+    }
+  }
 }
 
 function setOptionalString(
@@ -878,114 +913,92 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
             })
           },
 
-          addSchemaProperty: (owner, fieldName, type = 'string') => {
-            let created: string | null = null
-            mutateDoc((state) => {
-              const schema = ensureInlineObjectSchema(state.doc, owner)
-              if (!schema) return
-              schema.properties ??= {}
-              created = nextUniqueKey(schema.properties, fieldName?.trim() || 'field')
-              const nextProp: SchemaObject = { type }
-              if (type === 'array') {
-                nextProp.items = { type: 'string' }
-              }
-              schema.properties[created] = nextProp
-            })
-            return created
-          },
-
-          renameSchemaProperty: (owner, oldName, nextName) => {
-            const trimmed = nextName.trim()
-            if (!trimmed) return { ok: false, reason: 'empty' }
-            const schema = getSchemaAtOwner(get().doc, owner)
-            if (!schema?.properties || !schema.properties[oldName]) {
-              return { ok: false, reason: 'missing' }
+          applySchemaYaml: (owner, yamlText) => {
+            const existing = getSchemaAtOwner(get().doc, owner)
+            const parsed = parseSchemaYaml(yamlText, existing)
+            if (!parsed.ok) {
+              return parsed
             }
-            if (trimmed === oldName) return { ok: true }
-            if (Object.prototype.hasOwnProperty.call(schema.properties, trimmed)) {
-              return { ok: false, reason: 'duplicate' }
+
+            if (parsed.empty) {
+              mutateDocBatched((state) => {
+                clearSchemaAndExampleAtOwner(state.doc, owner)
+              })
+              return parsed
             }
-            mutateDoc((state) => {
-              const target = getSchemaAtOwner(state.doc, owner)
-              if (!target?.properties) return
-              target.properties = renameObjectKey(target.properties, oldName, trimmed)
-              if (Array.isArray(target.required)) {
-                target.required = target.required.map((name) => (name === oldName ? trimmed : name))
+
+            if (owner.kind === 'template' && parsed.schema.$ref === schemaRef(owner.name)) {
+              return {
+                ok: false,
+                error: 'A template cannot reference itself at the root.',
               }
+            }
+
+            mutateDocBatched((state) => {
+              setSchemaAndExampleAtOwner(
+                state.doc,
+                owner,
+                parsed.schema,
+                parsed.hasExample
+                  ? { hasExample: true, example: parsed.example }
+                  : { hasExample: false },
+              )
             })
-            return { ok: true }
+            return parsed
           },
 
-          updateSchemaProperty: (owner, fieldName, patch) => {
-            const isTextOnly =
-              patch.type === undefined && patch.itemType === undefined && !patch.clearRef
-            const run = isTextOnly ? mutateDocBatched : mutateDoc
-            run((state) => {
-              const schema = getSchemaAtOwner(state.doc, owner)
-              const prop = schema?.properties?.[fieldName]
-              if (!prop) return
-
-              if (patch.clearRef) {
-                delete prop.$ref
-                prop.type ??= 'string'
-              }
-
-              if (patch.type !== undefined) {
-                delete prop.$ref
-                prop.type = patch.type
-                if (patch.type === 'array') {
-                  prop.items ??= { type: 'string' }
-                } else {
-                  delete prop.items
-                }
-              }
-
-              if (patch.itemType !== undefined) {
-                prop.type = 'array'
-                prop.items = {
-                  ...preserveUnknownSchemaKeys(prop.items),
-                  type: patch.itemType,
-                }
-              }
-
-              setOptionalString(prop, 'description', patch.description)
-              setOptionalString(prop, 'format', patch.format)
-            })
-          },
-
-          toggleSchemaPropertyRequired: (owner, fieldName) => {
+          insertSchemaRefField: (owner, templateName) => {
+            let inserted: string | null = null
             mutateDoc((state) => {
-              const schema = getSchemaAtOwner(state.doc, owner)
-              if (!schema?.properties?.[fieldName]) return
-              const list = schema.required ? [...schema.required] : []
-              const idx = list.indexOf(fieldName)
-              if (idx >= 0) {
-                list.splice(idx, 1)
-              } else {
-                list.push(fieldName)
+              if (owner.kind === 'template') {
+                if (!state.doc.components?.schemas?.[owner.name]) return
+              } else if (!state.doc.paths[owner.path]?.[owner.method]) {
+                return
               }
-              if (list.length === 0) {
-                delete schema.required
-              } else {
-                schema.required = list
-              }
-            })
-          },
 
-          removeSchemaProperty: (owner, fieldName) => {
-            mutateDoc((state) => {
-              const schema = getSchemaAtOwner(state.doc, owner)
-              if (!schema?.properties?.[fieldName]) return
-              delete schema.properties[fieldName]
-              if (Array.isArray(schema.required)) {
-                const filtered = schema.required.filter((item) => item !== fieldName)
-                if (filtered.length === 0) {
-                  delete schema.required
-                } else {
-                  schema.required = filtered
+              const existing = getSchemaAtOwner(state.doc, owner)
+              const refTarget = schemaRef(templateName)
+
+              if (existing && !existing.$ref && existing.type === 'array') {
+                existing.items = {
+                  ...preserveUnknownSchemaKeys(existing.items),
+                  $ref: refTarget,
                 }
+                clearExampleAtOwner(state.doc, owner)
+                inserted = 'items'
+                return
               }
+
+              if (
+                existing &&
+                !existing.$ref &&
+                (existing.type === 'object' || isPlainRecord(existing.properties))
+              ) {
+                existing.type = 'object'
+                existing.properties ??= {}
+                inserted = nextUniqueKey(
+                  existing.properties,
+                  suggestRefFieldName(templateName),
+                )
+                existing.properties[inserted] = { $ref: refTarget }
+                return
+              }
+
+              inserted = suggestRefFieldName(templateName)
+              setSchemaAndExampleAtOwner(
+                state.doc,
+                owner,
+                {
+                  ...preserveSchemaMetadata(existing),
+                  type: 'object',
+                  properties: {
+                    [inserted]: { $ref: refTarget },
+                  },
+                },
+                { hasExample: false },
+              )
             })
+            return inserted
           },
 
           linkSchemaRef: (owner, templateName) => {
@@ -996,30 +1009,10 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
             mutateDoc((state) => {
               const existing = getSchemaAtOwner(state.doc, owner)
               const nextSchema: SchemaObject = {
-                ...preserveUnknownSchemaKeys(existing),
+                ...preserveSchemaMetadata(existing),
                 $ref: schemaRef(templateName),
               }
-              setSchemaAtOwner(state.doc, owner, nextSchema)
-            })
-          },
-
-          linkFieldSchemaRef: (owner, fieldName, templateName) => {
-            mutateDoc((state) => {
-              const schema = getSchemaAtOwner(state.doc, owner)
-              const prop = schema?.properties?.[fieldName]
-              if (!prop) return
-
-              if (prop.type === 'array') {
-                prop.items = {
-                  ...preserveUnknownSchemaKeys(prop.items),
-                  $ref: schemaRef(templateName),
-                }
-              } else {
-                schema.properties![fieldName] = {
-                  ...preserveUnknownSchemaKeys(prop),
-                  $ref: schemaRef(templateName),
-                }
-              }
+              setSchemaAndExampleAtOwner(state.doc, owner, nextSchema, { hasExample: false })
             })
           },
 
@@ -1028,28 +1021,33 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
               const existing = getSchemaAtOwner(state.doc, owner)
               const refName = parseSchemaRef(existing?.$ref)
               const targetTemplate = refName ? state.doc.components?.schemas?.[refName] : undefined
-              const cloned = targetTemplate
+              const cloned: SchemaObject = targetTemplate
                 ? structuredClone(current(targetTemplate))
                 : { type: 'object', properties: {} }
+              const exampleUpdate: ExampleUpdate =
+                Array.isArray(cloned.examples) && cloned.examples.length > 0
+                  ? { hasExample: true, example: cloned.examples[0] }
+                  : { hasExample: false }
+              delete cloned.examples
               const nextSchema: SchemaObject = {
-                ...preserveUnknownSchemaKeys(existing),
+                ...preserveSchemaMetadata(existing),
                 ...cloned,
               }
               delete nextSchema.$ref
-              setSchemaAtOwner(state.doc, owner, nextSchema)
+              setSchemaAndExampleAtOwner(state.doc, owner, nextSchema, exampleUpdate)
             })
           },
 
           clearSchemaRef: (owner) => {
             mutateDoc((state) => {
-              const current = getSchemaAtOwner(state.doc, owner)
-              if (!current) return
+              const existing = getSchemaAtOwner(state.doc, owner)
+              if (!existing) return
               const nextSchema: SchemaObject = {
-                ...preserveUnknownSchemaKeys(current),
+                ...preserveSchemaMetadata(existing),
                 type: 'object',
                 properties: {},
               }
-              setSchemaAtOwner(state.doc, owner, nextSchema)
+              setSchemaAndExampleAtOwner(state.doc, owner, nextSchema, { hasExample: false })
             })
           },
 

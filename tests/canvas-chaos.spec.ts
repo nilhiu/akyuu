@@ -21,7 +21,7 @@ async function pointerDragTo(page: Page, source: Locator, target: Locator) {
   await page.mouse.up()
 }
 
-test('builds an endpoint across the 3-column path canvas, drags schema templates to link $ref, and persists across reload', async ({
+test('authors nested YAML and pasted JSON schemas, drags templates onto bodies and YAML editors, and persists across reload', async ({
   page,
 }) => {
   const pageErrors: string[] = []
@@ -51,19 +51,34 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
   await page.getByLabel('Operation summary').fill('Create user')
   await page.getByLabel('Operation summary').blur()
 
-  // Column 2: Add path and header parameters + inline request field
+  // Column 2: Add path and header parameters + nested YAML request body
   await page.getByRole('button', { name: 'Add path parameter' }).click()
   await page.getByRole('button', { name: 'Add header parameter' }).click()
   await page.getByLabel('Parameter 2 name').fill('X-Trace-Id')
   await page.getByLabel('Parameter 2 name').blur()
 
   const requestCol = page.getByRole('region', { name: 'Request column' })
-  await requestCol.getByRole('button', { name: 'Add field' }).click()
-  await requestCol.getByLabel('Field name field').fill('email')
-  await requestCol.getByLabel('Field name field').press('Enter')
-  await requestCol.getByLabel('Required email').check()
+  const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
+  await reqYaml.fill(
+    [
+      'name: ""',
+      'location: unquoted string',
+      'age: 12',
+      'size: 54.2',
+      'nested:',
+      '  nest:',
+      '    int: 2',
+      '    st: st',
+    ].join('\n'),
+  )
+  await reqYaml.blur()
 
-  // Column 3: Add 201 response with a header, plus a field on 200 for nested field $ref drop
+  // Check generated OpenAPI schema preview reflects inferred types
+  await requestCol.getByText('Preview OpenAPI schema').click()
+  await expect(requestCol).toContainText('"type": "integer"')
+  await expect(requestCol).toContainText('"type": "number"')
+
+  // Column 3: Add 201 response with a header, and paste raw JSON into Response 200
   const responsesCol = page.getByRole('region', { name: 'Responses column' })
   await responsesCol.getByRole('button', { name: 'Add 201 response' }).click()
 
@@ -73,31 +88,26 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
   await res201.getByLabel('Header name X-Header').press('Enter')
 
   const res200 = responsesCol.getByRole('article', { name: 'Response 200' })
-  await res200.getByRole('button', { name: 'Add field' }).click()
-  await res200.getByLabel('Field name field').fill('owner')
-  await res200.getByLabel('Field name field').press('Enter')
+  const res200Yaml = res200.getByLabel('Response 200 YAML schema', { exact: true })
+  await res200Yaml.fill('{"id": 1, "active": true}')
+  await res200Yaml.blur()
 
-  // Create a User schema template in the sidebar and edit its fields
+  // Create a User schema template in the sidebar and author its YAML
   await page.getByRole('button', { name: 'Add template' }).click()
   const tplNameInput = page.getByLabel('Template name', { exact: true })
   await tplNameInput.fill('User')
   await tplNameInput.press('Enter')
 
   const tplEditor = page.getByRole('region', { name: 'Template editor for User' })
-  await tplEditor.getByRole('button', { name: 'Add field' }).click()
-  await tplEditor.getByLabel('Field name field').fill('id')
-  await tplEditor.getByLabel('Field name field').press('Enter')
-  await tplEditor.getByLabel('Required id').check()
-
-  await tplEditor.getByRole('button', { name: 'Add field' }).click()
-  await tplEditor.getByLabel('Field name field').fill('age')
-  await tplEditor.getByLabel('Field name field').press('Enter')
-  await tplEditor.getByLabel('Field type for age').selectOption('integer')
+  const tplYaml = tplEditor.getByLabel('Template User YAML schema', { exact: true })
+  await tplYaml.fill('id: 1\nemail: ada@example.com\nscore: 9.5\n')
+  await tplYaml.blur()
 
   // Return to /users/{id} path canvas
   await tplEditor.getByRole('button', { name: 'Back to /users/{id}' }).click()
 
-  // Drag User template onto Request body, Response 201 body, and Response 200's owner field
+  // Drag User template onto Request body (root $ref), Response 201 body (root $ref),
+  // and Response 200 YAML editor (inserts nested $ref field)
   const userTemplateCard = page.getByRole('listitem', { name: 'Template User', exact: true })
   await pointerDragTo(
     page,
@@ -105,6 +115,7 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
     page.getByLabel('Request body schema drop zone', { exact: true }),
   )
   await expect(requestCol).toContainText('$ref: #/components/schemas/User')
+  await expect(requestCol).toContainText('email: ada@example.com')
 
   await pointerDragTo(
     page,
@@ -113,8 +124,12 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
   )
   await expect(res201).toContainText('$ref: #/components/schemas/User')
 
-  await pointerDragTo(page, userTemplateCard, res200.getByLabel('Field owner', { exact: true }))
-  await expect(res200.getByLabel('Field owner', { exact: true })).toContainText('User')
+  await pointerDragTo(
+    page,
+    userTemplateCard,
+    res200.getByLabel('Response 200 YAML drop zone', { exact: true }),
+  )
+  await expect(res200Yaml).toHaveValue(/user:\s+\$ref: User/)
 
   // Observe real OpenAPI 3.1 JSON persisted to localStorage
   const persistedRaw = await page.evaluate(() => window.localStorage.getItem('akyuu:draft'))
@@ -138,8 +153,9 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
                 {
                   schema?: {
                     $ref?: string
-                    properties?: Record<string, { $ref?: string }>
+                    properties?: Record<string, { type?: string; $ref?: string }>
                   }
+                  example?: Record<string, unknown>
                 }
               >
             }
@@ -147,7 +163,15 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
         }
       }
     >
-    components?: { schemas?: Record<string, { properties?: Record<string, { type?: string }> }> }
+    components?: {
+      schemas?: Record<
+        string,
+        {
+          properties?: Record<string, { type?: string }>
+          examples?: unknown[]
+        }
+      >
+    }
   }
 
   expect(doc.openapi).toBe('3.1.0')
@@ -167,11 +191,22 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
     '#/components/schemas/User',
   )
   expect(
-    postOp?.responses?.['200']?.content?.['application/json']?.schema?.properties?.owner?.$ref,
+    postOp?.responses?.['200']?.content?.['application/json']?.schema?.properties?.id?.type,
+  ).toBe('integer')
+  expect(
+    postOp?.responses?.['200']?.content?.['application/json']?.schema?.properties?.user?.$ref,
   ).toBe('#/components/schemas/User')
-  expect(doc.components?.schemas?.User?.properties?.age?.type).toBe('integer')
+  expect(postOp?.responses?.['200']?.content?.['application/json']?.example).toEqual({
+    id: 1,
+    active: true,
+  })
+  expect(doc.components?.schemas?.User?.properties?.id?.type).toBe('integer')
+  expect(doc.components?.schemas?.User?.properties?.score?.type).toBe('number')
+  expect(doc.components?.schemas?.User?.examples).toEqual([
+    { id: 1, email: 'ada@example.com', score: 9.5 },
+  ])
 
-  // Reload right after edits and verify state survives intact
+  // Reload right after edits and verify state + YAML round-trip survive intact
   await page.reload()
   await expect(page.getByLabel('API title')).toHaveValue('Chronicle API')
   await page
@@ -181,12 +216,35 @@ test('builds an endpoint across the 3-column path canvas, drags schema templates
   await expect(page.getByRole('region', { name: 'Request column' })).toContainText(
     '$ref: #/components/schemas/User',
   )
+  await expect(
+    page
+      .getByRole('region', { name: 'Responses column' })
+      .getByRole('article', { name: 'Response 200' })
+      .getByLabel('Response 200 YAML schema', { exact: true }),
+  ).toHaveValue(/id: 1[\s\S]*active: true[\s\S]*user:\s+\$ref: User/)
+
+  // Rename User -> Member and confirm both root $ref and nested YAML update automatically
+  await page.getByRole('button', { name: 'Edit template User' }).click()
+  const renameInput = page.getByLabel('Template name', { exact: true })
+  await renameInput.fill('Member')
+  await renameInput.press('Enter')
+  await page.getByRole('button', { name: 'Back to /users/{id}' }).click()
+
+  await expect(page.getByRole('region', { name: 'Request column' })).toContainText(
+    '$ref: #/components/schemas/Member',
+  )
+  await expect(
+    page
+      .getByRole('region', { name: 'Responses column' })
+      .getByRole('article', { name: 'Response 200' })
+      .getByLabel('Response 200 YAML schema', { exact: true }),
+  ).toHaveValue(/user:\s+\$ref: Member/)
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
 
-test('survives drag cancellations (Escape, window blur, off-target drop) and deleting a referenced template with Undo recovery', async ({
+test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-target), and deleting referenced templates with Undo recovery', async ({
   page,
 }) => {
   const pageErrors: string[] = []
@@ -199,7 +257,86 @@ test('survives drag cancellations (Escape, window blur, off-target drop) and del
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
 
-  // Create Account template, then return to starter /hello path canvas
+  // 1. Author YAML using Tab / Shift+Tab / Escape directly inside the textarea
+  const requestCol = page.getByRole('region', { name: 'Request column' })
+  const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
+  await reqYaml.click()
+  await page.keyboard.type('profile:')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(reqYaml).toBeFocused()
+  await page.keyboard.type('role: admin')
+  await expect(reqYaml).toHaveValue('profile:\n  role: admin')
+
+  // Shift+Tab outdents the line while keeping focus; Tab re-indents; Escape blurs cleanly
+  await page.keyboard.press('Shift+Tab')
+  await expect(reqYaml).toBeFocused()
+  await expect(reqYaml).toHaveValue('profile:\nrole: admin')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Tab')
+  await expect(reqYaml).toHaveValue('profile:\n  role: admin')
+  await page.keyboard.press('Escape')
+  await expect(reqYaml).not.toBeFocused()
+
+  const savedAfterTab = await page.evaluate(() => window.localStorage.getItem('akyuu:draft'))
+  const tabDoc = JSON.parse(savedAfterTab!) as {
+    paths: Record<
+      string,
+      {
+        get?: {
+          requestBody?: {
+            content?: Record<
+              string,
+              {
+                schema?: {
+                  properties?: {
+                    profile?: { properties?: { role?: { type?: string } } }
+                  }
+                }
+              }
+            >
+          }
+        }
+      }
+    >
+  }
+  expect(
+    tabDoc.paths['/hello']?.get?.requestBody?.content?.['application/json']?.schema?.properties
+      ?.profile?.properties?.role?.type,
+  ).toBe('string')
+
+  // Break YAML mid-edit and confirm calm error + last valid schema kept
+  await reqYaml.fill('title: hello\ncount: 3\n')
+  await reqYaml.blur()
+
+  await reqYaml.fill('title: "unclosed')
+  await expect(requestCol).toContainText('YAML parse error')
+  await expect(reqYaml).toHaveValue('title: "unclosed')
+
+  const savedWhileBroken = await page.evaluate(() => window.localStorage.getItem('akyuu:draft'))
+  const brokenDoc = JSON.parse(savedWhileBroken!) as {
+    paths: Record<
+      string,
+      {
+        get?: {
+          requestBody?: {
+            content?: Record<string, { schema?: { properties?: Record<string, { type?: string }> } }>
+          }
+        }
+      }
+    >
+  }
+  expect(
+    brokenDoc.paths['/hello']?.get?.requestBody?.content?.['application/json']?.schema?.properties
+      ?.count?.type,
+  ).toBe('integer')
+
+  // Fix YAML and confirm error clears
+  await reqYaml.fill('title: fixed\n')
+  await reqYaml.blur()
+  await expect(requestCol).not.toContainText('YAML parse error')
+
+  // 2. Create Account template, then return to starter /hello path canvas
   await page.getByRole('button', { name: 'Add template' }).click()
   const tplNameInput = page.getByLabel('Template name', { exact: true })
   await tplNameInput.fill('Account')
@@ -208,7 +345,10 @@ test('survives drag cancellations (Escape, window blur, off-target drop) and del
 
   const templateCard = page.getByRole('listitem', { name: 'Template Account', exact: true })
   const reqDropZone = page.getByLabel('Request body schema drop zone', { exact: true })
-  const requestCol = page.getByRole('region', { name: 'Request column' })
+  const res200 = page
+    .getByRole('region', { name: 'Responses column' })
+    .getByRole('article', { name: 'Response 200' })
+  const res200YamlDrop = res200.getByLabel('Response 200 YAML drop zone', { exact: true })
 
   const srcBox = (await templateCard.boundingBox())!
   const dstBox = (await reqDropZone.boundingBox())!
@@ -217,7 +357,7 @@ test('survives drag cancellations (Escape, window blur, off-target drop) and del
   const dstX = dstBox.x + dstBox.width / 2
   const dstY = dstBox.y + dstBox.height / 2
 
-  // 1. Cancel drag mid-flight with Escape
+  // 3. Cancel drag mid-flight with Escape
   await page.mouse.move(startX, startY)
   await page.mouse.down()
   await page.mouse.move(startX + 12, startY + 2, { steps: 4 })
@@ -229,7 +369,7 @@ test('survives drag cancellations (Escape, window blur, off-target drop) and del
   await expect(page.getByRole('status', { name: 'Dragging template Account' })).toBeHidden()
   await expect(requestCol).not.toContainText('$ref: #/components/schemas/Account')
 
-  // 2. Cancel drag mid-flight with window blur
+  // 4. Cancel drag mid-flight with window blur
   await page.mouse.move(startX, startY)
   await page.mouse.down()
   await page.mouse.move(startX + 12, startY + 2, { steps: 4 })
@@ -241,23 +381,29 @@ test('survives drag cancellations (Escape, window blur, off-target drop) and del
   await expect(page.getByRole('status', { name: 'Dragging template Account' })).toBeHidden()
   await expect(requestCol).not.toContainText('$ref: #/components/schemas/Account')
 
-  // 3. Drop onto invalid off-target zone (header)
+  // 5. Drop onto invalid off-target zone (header)
   await pointerDragTo(page, templateCard, page.getByRole('heading', { name: 'Akyuu' }))
   await expect(templateCard).toBeVisible()
   await expect(requestCol).not.toContainText('$ref: #/components/schemas/Account')
 
-  // 4. Complete real drop, then delete referenced template and verify calm dangling-$ref UI + Undo
+  // 6. Complete root drop AND nested YAML drop, then delete referenced template and verify Undo recovery
   await pointerDragTo(page, templateCard, reqDropZone)
   await expect(requestCol).toContainText('$ref: #/components/schemas/Account')
 
+  await pointerDragTo(page, templateCard, res200YamlDrop)
+  await expect(
+    res200.getByLabel('Response 200 YAML schema', { exact: true }),
+  ).toHaveValue(/account:\s+\$ref: Account/)
+
   await page.getByRole('button', { name: 'Delete template Account' }).click()
   await expect(requestCol).toContainText('Missing template: Account')
+  await expect(res200).toContainText('Missing template: Account')
 
-  // Undo restores Account and heals the dangling ref cleanly
+  // Undo restores Account and heals both root and nested dangling refs cleanly
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByRole('listitem', { name: 'Template Account' })).toBeVisible()
   await expect(requestCol).not.toContainText('Missing template: Account')
-  await expect(requestCol).toContainText('$ref: #/components/schemas/Account')
+  await expect(res200).not.toContainText('Missing template: Account')
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])

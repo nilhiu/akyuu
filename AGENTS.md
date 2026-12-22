@@ -40,8 +40,8 @@ Follow a minified Git Flow with regular categorical commits, Pull Requests, and 
 *Owned by the Architect. Update only when the Architect ratifies a decision.*
 
 - **Delivery target**: Pure static web application (`base: './'`; client-side only; zero required backend; hostable on any static file host).
-- **Workspace & interaction**: Left sidebar for Paths and draggable Schema Templates (`components.schemas`); main workspace renders one active path as a 3-column canvas (`Method` | `Request` | `Responses`) driven by the selected HTTP method in Column 1, or a full-width Template Editor when editing a template (no embedded code editor for now).
-- **Templates & `$ref`**: Draggable `components.schemas` templates link as live `{ "$ref": "#/components/schemas/<Name>" }` onto Request bodies, Response bodies, or individual fields; inline fields, headers, and parameters are edited directly in forms.
+- **Workspace & interaction**: Left sidebar for Paths and draggable Schema Templates (`components.schemas`); main workspace renders one active path as a 3-column canvas (`Method` | `Request` | `Responses`) driven by the selected HTTP method in Column 1, or a full-width Template Editor when editing a template. Inline request/response bodies and templates are authored in a plain monospace `<textarea>` (no heavy code editor dependency).
+- **Templates & `$ref`**: Draggable `components.schemas` templates link as live `{ "$ref": "#/components/schemas/<Name>" }` onto Request/Response bodies (root drop) or inside inline/template schemas (via `$ref` in YAML or dragging onto the YAML editor); inline request/response bodies and templates are authored as YAML/JSON sample payloads inferred into OpenAPI `3.1` schemas (and saved as `example` / `examples`), while parameters and headers stay in simple forms.
 - **App & build**: React + TypeScript + Vite, managed with `npm`.
 - **Styling & UI**: Tailwind CSS v4 + `shadcn/ui` (used lightly for initial UI; keep domain logic decoupled so styling can change later).
 - **Drag-and-drop**: `@dnd-kit/react` (pin exact version in `package.json`; guarantee cancel, blur, and `Escape` cleanup).

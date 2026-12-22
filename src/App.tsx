@@ -48,7 +48,7 @@ export function App() {
   const updatePathMeta = useDraftStore((s) => s.updatePathMeta)
   const deletePath = useDraftStore((s) => s.deletePath)
   const linkSchemaRef = useDraftStore((s) => s.linkSchemaRef)
-  const linkFieldSchemaRef = useDraftStore((s) => s.linkFieldSchemaRef)
+  const insertSchemaRefField = useDraftStore((s) => s.insertSchemaRefField)
   const pauseHistoryForDrag = useDraftStore((s) => s.pauseHistoryForDrag)
   const resumeHistoryAfterDrag = useDraftStore((s) => s.resumeHistoryAfterDrag)
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
@@ -104,8 +104,8 @@ export function App() {
 
     if (targetData.kind === 'schema-body') {
       linkSchemaRef(targetData.owner, sourceData.templateName)
-    } else if (targetData.kind === 'schema-field') {
-      linkFieldSchemaRef(targetData.owner, targetData.fieldName, sourceData.templateName)
+    } else if (targetData.kind === 'schema-yaml-insert') {
+      insertSchemaRefField(targetData.owner, sourceData.templateName)
     }
   }
 
