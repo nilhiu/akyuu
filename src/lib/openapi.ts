@@ -38,6 +38,7 @@ export interface SchemaObject {
   items?: SchemaObject
   enum?: unknown[]
   example?: unknown
+  examples?: unknown[]
   [key: string]: unknown
 }
 
@@ -260,6 +261,19 @@ export function getSchemaAtOwner(
   return op.responses?.[owner.statusCode]?.content?.[owner.mediaType]?.schema
 }
 
+export function getExampleAtOwner(doc: OpenApiDocument, owner: SchemaOwner): unknown {
+  if (owner.kind === 'template') {
+    const examples = doc.components?.schemas?.[owner.name]?.examples
+    return Array.isArray(examples) ? examples[0] : undefined
+  }
+  const op = doc.paths[owner.path]?.[owner.method]
+  if (!op) return undefined
+  if (owner.kind === 'request') {
+    return op.requestBody?.content?.[owner.mediaType]?.example
+  }
+  return op.responses?.[owner.statusCode]?.content?.[owner.mediaType]?.example
+}
+
 export function renameObjectKey<T>(
   record: Record<string, T>,
   oldKey: string,
@@ -298,21 +312,107 @@ function collectSchemaMatches(
   schema: SchemaObject | undefined,
   targetRef: string,
   onMatch: (field?: string) => void,
+  prefix = '',
+  seen = new Set<SchemaObject>(),
 ) {
-  if (!schema) return
+  if (!schema || !isPlainRecord(schema) || seen.has(schema)) return
+  seen.add(schema)
+
   if (schema.$ref === targetRef) {
-    onMatch()
+    onMatch(prefix || undefined)
   }
-  if (schema.items?.$ref === targetRef) {
-    onMatch('items')
+  if (schema.items && isPlainRecord(schema.items)) {
+    collectSchemaMatches(
+      schema.items,
+      targetRef,
+      onMatch,
+      prefix ? `${prefix}[]` : 'items',
+      seen,
+    )
   }
-  if (schema.properties) {
+  if (schema.properties && isPlainRecord(schema.properties)) {
     for (const [propName, propSchema] of Object.entries(schema.properties)) {
-      if (propSchema.$ref === targetRef || propSchema.items?.$ref === targetRef) {
-        onMatch(propName)
+      collectSchemaMatches(
+        propSchema,
+        targetRef,
+        onMatch,
+        prefix ? `${prefix}.${propName}` : propName,
+        seen,
+      )
+    }
+  }
+  if (isPlainRecord(schema.additionalProperties)) {
+    collectSchemaMatches(
+      schema.additionalProperties as SchemaObject,
+      targetRef,
+      onMatch,
+      prefix ? `${prefix}.*` : '*',
+      seen,
+    )
+  }
+  for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
+    const list = schema[combinator]
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (isPlainRecord(item)) {
+          collectSchemaMatches(item as SchemaObject, targetRef, onMatch, prefix, seen)
+        }
       }
     }
   }
+}
+
+export interface ReferencedTemplateInfo {
+  name: string
+  dangling: boolean
+}
+
+export function collectReferencedTemplates(
+  doc: OpenApiDocument,
+  schema: SchemaObject | undefined,
+): ReferencedTemplateInfo[] {
+  const seenNodes = new Set<SchemaObject>()
+  const seenNames = new Set<string>()
+  const results: ReferencedTemplateInfo[] = []
+
+  const walk = (node: SchemaObject | undefined) => {
+    if (!node || !isPlainRecord(node) || seenNodes.has(node)) return
+    seenNodes.add(node)
+
+    const localName = parseSchemaRef(node.$ref)
+    if (localName !== null && !seenNames.has(localName)) {
+      seenNames.add(localName)
+      results.push({
+        name: localName,
+        dangling: !doc.components?.schemas?.[localName],
+      })
+    }
+
+    if (node.items && isPlainRecord(node.items)) {
+      walk(node.items)
+    }
+    if (node.properties && isPlainRecord(node.properties)) {
+      for (const prop of Object.values(node.properties)) {
+        walk(prop)
+      }
+    }
+    if (isPlainRecord(node.additionalProperties)) {
+      walk(node.additionalProperties as SchemaObject)
+    }
+    for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
+      const list = node[combinator]
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (isPlainRecord(item)) {
+            walk(item as SchemaObject)
+          }
+        }
+      }
+    }
+  }
+
+  walk(schema)
+  return results
 }
 
 export function findSchemaRefUsages(doc: OpenApiDocument, templateName: string): SchemaRefUsage[] {
