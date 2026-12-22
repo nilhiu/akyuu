@@ -417,6 +417,7 @@ export function SchemaEditor({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={`Open template ${refInfo.name}`}
+                  className="text-muted-foreground hover:text-foreground"
                   onClick={() => selectTemplate(refInfo.name)}
                 >
                   <Pencil className="size-3" />

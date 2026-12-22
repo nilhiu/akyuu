@@ -219,7 +219,7 @@ export function App() {
                     variant="ghost"
                     size="sm"
                     aria-label={`Delete active path ${selectedPath}`}
-                    className="text-muted-foreground hover:text-destructive"
+                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => deletePath(selectedPath)}
                   >
                     <Trash2 className="size-3.5" />

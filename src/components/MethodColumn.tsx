@@ -72,7 +72,7 @@ export function MethodColumn({
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`Remove ${method.toUpperCase()} method`}
-                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => deleteMethod(path, method)}
                   >
                     <Trash2 className="size-3" />

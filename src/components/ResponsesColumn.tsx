@@ -83,7 +83,7 @@ function ResponseCard({
           variant="ghost"
           size="icon-xs"
           aria-label={`Delete response ${statusCode}`}
-          className="shrink-0 text-muted-foreground hover:text-destructive"
+          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           onClick={() => deleteResponse(path, method, statusCode)}
         >
           <Trash2 className="size-3" />
@@ -160,7 +160,7 @@ function ResponseCard({
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`Remove header ${headerName}`}
-                    className="text-muted-foreground hover:text-destructive"
+                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => removeResponseHeader(path, method, statusCode, headerName)}
                   >
                     <Trash2 className="size-3" />
@@ -204,7 +204,7 @@ function ResponseCard({
                 type="button"
                 variant="ghost"
                 size="xs"
-                className="text-muted-foreground hover:text-destructive"
+                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 onClick={() => removeResponseBody(path, method, statusCode)}
               >
                 <Trash2 className="size-3" />
