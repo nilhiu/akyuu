@@ -39,9 +39,15 @@ Follow a minified Git Flow with regular categorical commits, Pull Requests, and 
 
 *Owned by the Architect. Update only when the Architect ratifies a decision.*
 
-- **Delivery target**: Pure static web application (client-side only; zero required backend; hostable on any static file host).
-- **Core interaction**: Visual drag-and-drop creation and editing of OpenAPI specifications.
-- **Tech stack, build setup, OpenAPI target version(s), and test runner**: *Pending Architect direction — ask before scaffolding.*
+- **Delivery target**: Pure static web application (`base: './'`; client-side only; zero required backend; hostable on any static file host).
+- **Core interaction**: Visual drag-and-drop creation and editing of OpenAPI `3.1` specifications (no embedded code editor for now).
+- **App & build**: React + TypeScript + Vite, managed with `npm`.
+- **Styling & UI**: Tailwind CSS v4 + `shadcn/ui` (used lightly for initial UI; keep domain logic decoupled so styling can change later).
+- **Drag-and-drop**: `@dnd-kit/react` (pin exact version in `package.json`; guarantee cancel, blur, and `Escape` cleanup).
+- **State & undo**: Zustand + `immer` + `zundo` (`temporal(immer(...))`, tracking OpenAPI document state only; batch/pause across drags and typing).
+- **Persistence & I/O**: `localStorage` (corruption-tolerant on load) + JSON/YAML file import and export.
+- **OpenAPI tooling**: `yaml` for serialization/parsing; `@scalar/openapi-parser` strictly as an async, debounced background observer for non-blocking warnings.
+- **Testing**: `@playwright/test` as the single test runner—behavior-first black-box checks on pure OpenAPI `3.1` data/store transforms, and observe-after browser + chaos probes on visual UI slices.
 
 ## Foundational Skills
 
