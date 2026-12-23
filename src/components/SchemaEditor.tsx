@@ -20,7 +20,9 @@ import {
   collectReferencedTemplates,
   getExampleAtOwner,
   getSchemaAtOwner,
+  getTemplateEntries,
   isDanglingSchemaRef,
+  isPlainRecord,
   parseSchemaRef,
   type SchemaObject,
   type SchemaOwner,
@@ -115,17 +117,19 @@ export function SchemaEditor({
     data: yamlDropData,
   })
 
-  const templateNames = Object.keys(doc.components?.schemas ?? {})
+  const templateNames = getTemplateEntries(doc).map(([name]) => name)
   const linkedRefName = parseSchemaRef(schema?.$ref)
   const dangling = isDanglingSchemaRef(doc, schema)
-  const linkedTemplate = linkedRefName ? doc.components?.schemas?.[linkedRefName] : undefined
-  const linkedPreviewYaml = useMemo(
-    () =>
-      linkedTemplate
-        ? schemaToExampleYaml(linkedTemplate, linkedTemplate.examples?.[0])
-        : '',
-    [linkedTemplate],
-  )
+  const rawLinkedTemplate = linkedRefName ? doc.components?.schemas?.[linkedRefName] : undefined
+  const linkedTemplate = isPlainRecord(rawLinkedTemplate) ? rawLinkedTemplate : undefined
+  const linkedPreviewYaml = useMemo(() => {
+    if (!linkedTemplate) return ''
+    const linkedExample =
+      Array.isArray(linkedTemplate.examples) && linkedTemplate.examples.length > 0
+        ? linkedTemplate.examples[0]
+        : linkedTemplate.example
+    return schemaToExampleYaml(linkedTemplate, linkedExample)
+  }, [linkedTemplate])
   const referencedTemplates = useMemo(
     () => collectReferencedTemplates(doc, schema),
     [doc, schema],

@@ -10,7 +10,9 @@ import {
   FIELD_TYPES,
   getPrimaryMediaType,
   getSchemaPrimaryType,
+  isPlainRecord,
   type FieldType,
+  type HeaderObject,
   type HttpMethod,
   type ResponseObject,
 } from '@/lib/openapi'
@@ -50,9 +52,50 @@ function ResponseCard({
   const removeResponseBody = useDraftStore((s) => s.removeResponseBody)
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
 
-  const headers = Object.entries(response.headers ?? {})
-  const hasContent = Boolean(response.content && Object.keys(response.content).length > 0)
+  const responseRef = typeof response.$ref === 'string' ? response.$ref : null
+  const headers = isPlainRecord(response.headers)
+    ? Object.entries(response.headers).filter((entry): entry is [string, HeaderObject] =>
+        isPlainRecord(entry[1]),
+      )
+    : []
+  const hasContent =
+    isPlainRecord(response.content) && Object.keys(response.content).length > 0
   const mediaType = getPrimaryMediaType(response.content)
+
+  if (responseRef) {
+    return (
+      <article
+        aria-label={`Response ${statusCode}`}
+        className="space-y-2 rounded-lg border border-border bg-card p-3"
+      >
+        <div className="flex items-start gap-2">
+          <CommitInput
+            value={statusCode}
+            ariaLabel={`Status code ${statusCode}`}
+            className="w-20 shrink-0"
+            inputClassName={cn('h-7 font-mono text-xs font-semibold', statusTone(statusCode))}
+            onCommit={(next) => renameResponseStatus(path, method, statusCode, next)}
+          />
+          <div className="min-w-0 flex-1 rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
+            <p className="truncate font-mono text-xs text-foreground">$ref: {responseRef}</p>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Delete response ${statusCode}`}
+            className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => deleteResponse(path, method, statusCode)}
+          >
+            <Trash2 className="size-3" />
+          </Button>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          Referenced response preserved as-is on export.
+        </p>
+      </article>
+    )
+  }
 
   return (
     <article
@@ -70,7 +113,7 @@ function ResponseCard({
         />
         <Input
           aria-label={`Response ${statusCode} description`}
-          value={response.description ?? ''}
+          value={typeof response.description === 'string' ? response.description : ''}
           placeholder="Description (e.g. OK)"
           className="h-7 flex-1 text-xs"
           onChange={(e) =>
@@ -110,76 +153,102 @@ function ResponseCard({
 
         {headers.length > 0 && (
           <div className="space-y-1.5">
-            {headers.map(([headerName, headerObj]) => (
-              <div
-                key={headerName}
-                className="rounded-md border border-border/80 bg-background p-2"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <CommitInput
-                    value={headerName}
-                    ariaLabel={`Header name ${headerName}`}
-                    className="min-w-28 flex-1"
-                    inputClassName="h-7 font-mono text-xs"
-                    onCommit={(next) =>
-                      renameResponseHeader(path, method, statusCode, headerName, next)
-                    }
-                  />
-                  <select
-                    aria-label={`Header type for ${headerName}`}
-                    value={getSchemaPrimaryType(headerObj.schema)}
-                    onChange={(e) =>
-                      updateResponseHeader(path, method, statusCode, headerName, {
-                        schemaType: e.target.value as FieldType,
-                      })
-                    }
-                    className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
-                  >
-                    {FIELD_TYPES.filter((t) => t !== 'object' && t !== 'array').map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                  <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-muted-foreground select-none">
-                    <input
-                      type="checkbox"
-                      aria-label={`Header ${headerName} required`}
-                      checked={Boolean(headerObj.required)}
-                      onChange={(e) =>
-                        updateResponseHeader(path, method, statusCode, headerName, {
-                          required: e.target.checked,
-                        })
-                      }
-                      className="size-3.5 accent-primary"
-                    />
-                    Req
-                  </label>
+            {headers.map(([headerName, headerObj]) =>
+              typeof headerObj.$ref === 'string' ? (
+                <div
+                  key={headerName}
+                  className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-background p-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-mono text-xs font-medium text-foreground">
+                      {headerName}
+                    </p>
+                    <p className="truncate font-mono text-[11px] text-muted-foreground">
+                      $ref: {headerObj.$ref}
+                    </p>
+                  </div>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`Remove header ${headerName}`}
-                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => removeResponseHeader(path, method, statusCode, headerName)}
                   >
                     <Trash2 className="size-3" />
                   </Button>
                 </div>
-                <Input
-                  aria-label={`Header ${headerName} description`}
-                  value={headerObj.description ?? ''}
-                  placeholder="Description (optional)"
-                  className="mt-1.5 h-7 text-xs"
-                  onChange={(e) =>
-                    updateResponseHeader(path, method, statusCode, headerName, {
-                      description: e.target.value,
-                    })
-                  }
-                  onBlur={flushTypingBatch}
-                />
-              </div>
-            ))}
+              ) : (
+                <div
+                  key={headerName}
+                  className="rounded-md border border-border/80 bg-background p-2"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <CommitInput
+                      value={headerName}
+                      ariaLabel={`Header name ${headerName}`}
+                      className="min-w-28 flex-1"
+                      inputClassName="h-7 font-mono text-xs"
+                      onCommit={(next) =>
+                        renameResponseHeader(path, method, statusCode, headerName, next)
+                      }
+                    />
+                    <select
+                      aria-label={`Header type for ${headerName}`}
+                      value={getSchemaPrimaryType(headerObj.schema)}
+                      onChange={(e) =>
+                        updateResponseHeader(path, method, statusCode, headerName, {
+                          schemaType: e.target.value as FieldType,
+                        })
+                      }
+                      className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
+                    >
+                      {FIELD_TYPES.filter((t) => t !== 'object' && t !== 'array').map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-muted-foreground select-none">
+                      <input
+                        type="checkbox"
+                        aria-label={`Header ${headerName} required`}
+                        checked={Boolean(headerObj.required)}
+                        onChange={(e) =>
+                          updateResponseHeader(path, method, statusCode, headerName, {
+                            required: e.target.checked,
+                          })
+                        }
+                        className="size-3.5 accent-primary"
+                      />
+                      Req
+                    </label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Remove header ${headerName}`}
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => removeResponseHeader(path, method, statusCode, headerName)}
+                    >
+                      <Trash2 className="size-3" />
+                    </Button>
+                  </div>
+                  <Input
+                    aria-label={`Header ${headerName} description`}
+                    value={typeof headerObj.description === 'string' ? headerObj.description : ''}
+                    placeholder="Description (optional)"
+                    className="mt-1.5 h-7 text-xs"
+                    onChange={(e) =>
+                      updateResponseHeader(path, method, statusCode, headerName, {
+                        description: e.target.value,
+                      })
+                    }
+                    onBlur={flushTypingBatch}
+                  />
+                </div>
+              ),
+            )}
           </div>
         )}
       </div>
@@ -234,7 +303,10 @@ export function ResponsesColumn({
   method: HttpMethod | null
   isDraggingTemplate: boolean
 }) {
-  const op = useDraftStore((s) => (method ? s.doc.paths[path]?.[method] : undefined))
+  const rawPathItem = useDraftStore((s) => s.doc.paths[path])
+  const pathItem = isPlainRecord(rawPathItem) ? rawPathItem : undefined
+  const rawOp = method ? pathItem?.[method] : undefined
+  const op = isPlainRecord(rawOp) ? rawOp : undefined
   const addResponse = useDraftStore((s) => s.addResponse)
 
   if (!method || !op) {
@@ -252,7 +324,12 @@ export function ResponsesColumn({
     )
   }
 
-  const responseEntries = Object.entries(op.responses ?? {})
+  const responseEntries = isPlainRecord(op.responses)
+    ? Object.entries(op.responses).filter(
+        (entry): entry is [string, ResponseObject] =>
+          !entry[0].startsWith('x-') && isPlainRecord(entry[1]),
+      )
+    : []
   const existingCodes = new Set(responseEntries.map(([code]) => code))
 
   return (

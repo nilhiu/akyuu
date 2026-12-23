@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { MethodBadge } from '@/components/MethodBadge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { HTTP_METHODS, getPathMethods, type HttpMethod } from '@/lib/openapi'
+import { HTTP_METHODS, getPathMethods, isPlainRecord, type HttpMethod } from '@/lib/openapi'
 import { useDraftStore } from '@/lib/store'
 
 export function MethodColumn({
@@ -13,7 +13,8 @@ export function MethodColumn({
   path: string
   selectedMethod: HttpMethod | null
 }) {
-  const pathItem = useDraftStore((s) => s.doc.paths[path])
+  const rawPathItem = useDraftStore((s) => s.doc.paths[path])
+  const pathItem = isPlainRecord(rawPathItem) ? rawPathItem : undefined
   const selectMethod = useDraftStore((s) => s.selectMethod)
   const addMethod = useDraftStore((s) => s.addMethod)
   const deleteMethod = useDraftStore((s) => s.deleteMethod)
@@ -22,7 +23,8 @@ export function MethodColumn({
 
   const activeMethods = getPathMethods(pathItem)
   const unusedMethods = HTTP_METHODS.filter((method) => !activeMethods.includes(method))
-  const activeOp = selectedMethod ? pathItem?.[selectedMethod] : undefined
+  const rawActiveOp = selectedMethod ? pathItem?.[selectedMethod] : undefined
+  const activeOp = isPlainRecord(rawActiveOp) ? rawActiveOp : undefined
 
   return (
     <section
@@ -64,7 +66,9 @@ export function MethodColumn({
                   >
                     <MethodBadge method={method} />
                     <span className="truncate text-xs text-muted-foreground">
-                      {op?.summary || 'Untitled operation'}
+                      {typeof op?.summary === 'string' && op.summary
+                        ? op.summary
+                        : 'Untitled operation'}
                     </span>
                   </button>
                   <Button
@@ -116,7 +120,7 @@ export function MethodColumn({
               <span className="text-[11px] font-medium text-muted-foreground">Summary</span>
               <Input
                 aria-label="Operation summary"
-                value={activeOp.summary ?? ''}
+                value={typeof activeOp.summary === 'string' ? activeOp.summary : ''}
                 placeholder="Short summary"
                 onChange={(e) =>
                   updateOperationMeta(path, selectedMethod, { summary: e.target.value })
@@ -129,7 +133,7 @@ export function MethodColumn({
               <span className="text-[11px] font-medium text-muted-foreground">Operation ID</span>
               <Input
                 aria-label="Operation ID"
-                value={activeOp.operationId ?? ''}
+                value={typeof activeOp.operationId === 'string' ? activeOp.operationId : ''}
                 placeholder="e.g. getUserById"
                 className="font-mono text-xs"
                 onChange={(e) =>
@@ -143,7 +147,7 @@ export function MethodColumn({
               <span className="text-[11px] font-medium text-muted-foreground">Description</span>
               <textarea
                 aria-label="Operation description"
-                value={activeOp.description ?? ''}
+                value={typeof activeOp.description === 'string' ? activeOp.description : ''}
                 placeholder="Longer notes about this endpoint"
                 rows={3}
                 onChange={(e) =>

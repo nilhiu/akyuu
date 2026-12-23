@@ -11,6 +11,7 @@ import {
   OPERATION_PARAMETER_LOCATIONS,
   getPrimaryMediaType,
   getSchemaPrimaryType,
+  isPlainRecord,
   resolvePathParameters,
   type FieldType,
   type HttpMethod,
@@ -119,7 +120,7 @@ function PathParametersSection({
             </div>
             <Input
               aria-label={`Path parameter ${param.name} description`}
-              value={param.description ?? ''}
+              value={typeof param.description === 'string' ? param.description : ''}
               placeholder="Description (optional)"
               className="mt-1.5 h-7 text-xs"
               onChange={(e) =>
@@ -164,7 +165,7 @@ function OperationParameterCard({
       <div className="flex flex-wrap items-center gap-1.5">
         <Input
           aria-label={`${singularLabel} ${position} name`}
-          value={param.name ?? ''}
+          value={typeof param.name === 'string' ? param.name : ''}
           placeholder={namePlaceholder}
           className="h-7 min-w-24 flex-1 font-mono text-xs"
           onChange={(e) => updateParameter(path, method, index, { name: e.target.value })}
@@ -216,7 +217,7 @@ function OperationParameterCard({
       </div>
       <Input
         aria-label={`${singularLabel} ${position} description`}
-        value={param.description ?? ''}
+        value={typeof param.description === 'string' ? param.description : ''}
         placeholder="Description (optional)"
         className="mt-1.5 h-7 text-xs"
         onChange={(e) => updateParameter(path, method, index, { description: e.target.value })}
@@ -235,8 +236,10 @@ export function RequestColumn({
   method: HttpMethod | null
   isDraggingTemplate: boolean
 }) {
-  const pathItem = useDraftStore((s) => s.doc.paths[path])
-  const op = useDraftStore((s) => (method ? s.doc.paths[path]?.[method] : undefined))
+  const rawPathItem = useDraftStore((s) => s.doc.paths[path])
+  const pathItem = isPlainRecord(rawPathItem) ? rawPathItem : undefined
+  const rawOp = method ? pathItem?.[method] : undefined
+  const op = isPlainRecord(rawOp) ? rawOp : undefined
   const addParameter = useDraftStore((s) => s.addParameter)
   const removeParameter = useDraftStore((s) => s.removeParameter)
   const updateRequestBodyMeta = useDraftStore((s) => s.updateRequestBodyMeta)
@@ -274,7 +277,7 @@ export function RequestColumn({
     )
   }
 
-  const parameters = op.parameters ?? []
+  const parameters = Array.isArray(op.parameters) ? op.parameters : []
   const byLocation: Record<OperationParameterLocation, IndexedParameter[]> = {
     query: [],
     header: [],
@@ -284,6 +287,7 @@ export function RequestColumn({
 
   // Keep original op.parameters indices so interleaved edits/deletes target the exact item
   parameters.forEach((param, index) => {
+    if (!isPlainRecord(param)) return
     if (!param.$ref && (OPERATION_PARAMETER_LOCATIONS as readonly string[]).includes(param.in)) {
       byLocation[param.in as OperationParameterLocation].push({ param, index })
     } else {
@@ -291,8 +295,10 @@ export function RequestColumn({
     }
   })
 
-  const hasBody = Boolean(op.requestBody)
-  const mediaType = getPrimaryMediaType(op.requestBody?.content)
+  const requestBody = isPlainRecord(op.requestBody) ? op.requestBody : undefined
+  const requestBodyRef = typeof requestBody?.$ref === 'string' ? requestBody.$ref : null
+  const hasBody = Boolean(requestBody)
+  const mediaType = getPrimaryMediaType(requestBody?.content)
 
   return (
     <section
@@ -419,18 +425,20 @@ export function RequestColumn({
             <h3 className="text-xs font-semibold text-foreground">Request Body</h3>
             {hasBody && (
               <div className="flex items-center gap-2">
-                <label className="flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground select-none">
-                  <input
-                    type="checkbox"
-                    aria-label="Request body required"
-                    checked={Boolean(op.requestBody?.required)}
-                    onChange={(e) =>
-                      updateRequestBodyMeta(path, method, { required: e.target.checked })
-                    }
-                    className="size-3.5 accent-primary"
-                  />
-                  Required
-                </label>
+                {!requestBodyRef && (
+                  <label className="flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground select-none">
+                    <input
+                      type="checkbox"
+                      aria-label="Request body required"
+                      checked={Boolean(requestBody?.required)}
+                      onChange={(e) =>
+                        updateRequestBodyMeta(path, method, { required: e.target.checked })
+                      }
+                      className="size-3.5 accent-primary"
+                    />
+                    Required
+                  </label>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -445,34 +453,47 @@ export function RequestColumn({
             )}
           </div>
 
-          {hasBody && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <CommitInput
-                value={mediaType}
-                ariaLabel="Request media type"
-                placeholder={DEFAULT_MEDIA_TYPE}
-                inputClassName="h-7 font-mono text-xs"
-                onCommit={(next) => renameRequestMediaType(path, method, mediaType, next)}
-              />
-              <Input
-                aria-label="Request body description"
-                value={op.requestBody?.description ?? ''}
-                placeholder="Body description (optional)"
-                className="h-7 text-xs"
-                onChange={(e) =>
-                  updateRequestBodyMeta(path, method, { description: e.target.value })
-                }
-                onBlur={flushTypingBatch}
-              />
+          {requestBodyRef ? (
+            <div className="rounded-lg border border-border bg-muted/30 p-3">
+              <p className="truncate font-mono text-xs text-foreground">$ref: {requestBodyRef}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Referenced request body preserved as-is on export. Clear body to replace it inline.
+              </p>
             </div>
-          )}
+          ) : (
+            <>
+              {hasBody && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <CommitInput
+                    value={mediaType}
+                    ariaLabel="Request media type"
+                    placeholder={DEFAULT_MEDIA_TYPE}
+                    inputClassName="h-7 font-mono text-xs"
+                    onCommit={(next) => renameRequestMediaType(path, method, mediaType, next)}
+                  />
+                  <Input
+                    aria-label="Request body description"
+                    value={
+                      typeof requestBody?.description === 'string' ? requestBody.description : ''
+                    }
+                    placeholder="Body description (optional)"
+                    className="h-7 text-xs"
+                    onChange={(e) =>
+                      updateRequestBodyMeta(path, method, { description: e.target.value })
+                    }
+                    onBlur={flushTypingBatch}
+                  />
+                </div>
+              )}
 
-          <SchemaEditor
-            owner={{ kind: 'request', path, method, mediaType }}
-            isDraggingTemplate={isDraggingTemplate}
-            allowRootRef
-            dropZoneLabel="Request body schema drop zone"
-          />
+              <SchemaEditor
+                owner={{ kind: 'request', path, method, mediaType }}
+                isDraggingTemplate={isDraggingTemplate}
+                allowRootRef
+                dropZoneLabel="Request body schema drop zone"
+              />
+            </>
+          )}
         </div>
       </div>
     </section>
