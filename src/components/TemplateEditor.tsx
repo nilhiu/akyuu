@@ -5,7 +5,7 @@ import { SchemaEditor } from '@/components/SchemaEditor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { findSchemaRefUsages } from '@/lib/openapi'
+import { findSchemaRefUsages, getPathKeys, isPlainRecord } from '@/lib/openapi'
 import { useDraftStore } from '@/lib/store'
 
 export function TemplateEditor({
@@ -26,10 +26,10 @@ export function TemplateEditor({
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
 
   const schema = doc.components?.schemas?.[name]
-  if (!schema) return null
+  if (!isPlainRecord(schema)) return null
 
   const usages = findSchemaRefUsages(doc, name)
-  const fallbackPath = selectedPath ?? Object.keys(doc.paths)[0] ?? null
+  const fallbackPath = selectedPath ?? getPathKeys(doc.paths)[0] ?? null
 
   return (
     <section aria-label={`Template editor for ${name}`} className="flex min-h-0 flex-1 flex-col">
@@ -79,7 +79,7 @@ export function TemplateEditor({
             </p>
             <Input
               aria-label="Template description"
-              value={schema.description ?? ''}
+              value={typeof schema.description === 'string' ? schema.description : ''}
               placeholder="Describe this reusable schema template (optional)"
               onChange={(e) => updateTemplateDescription(name, e.target.value)}
               onBlur={flushTypingBatch}

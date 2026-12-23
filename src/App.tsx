@@ -5,9 +5,10 @@ import {
   useDragDropManager,
   type DragDropEventHandlers,
 } from '@dnd-kit/react'
-import { Boxes, Download, Plus, Redo2, Trash2, Undo2 } from 'lucide-react'
+import { Boxes, Download, Plus, Redo2, Trash2, Undo2, Upload } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
 import { ExportDialog } from '@/components/ExportDialog'
+import { ImportDialog } from '@/components/ImportDialog'
 import { MethodColumn } from '@/components/MethodColumn'
 import { RecoveryBanner } from '@/components/RecoveryBanner'
 import { RequestColumn } from '@/components/RequestColumn'
@@ -19,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { ExportFormat } from '@/lib/exportSpec'
+import { isPlainRecord } from '@/lib/openapi'
 import { useDraftStore, useDraftTemporal } from '@/lib/store'
 
 function DragSafetyBridge({ onForceCancel }: { onForceCancel: () => void }) {
@@ -61,12 +63,13 @@ export function App() {
   const canRedo = useDraftTemporal((s) => s.futureStates.length > 0)
 
   const [draggingTemplate, setDraggingTemplate] = useState<string | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<ExportFormat>('yaml')
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (exportOpen) return
+      if (exportOpen || importOpen) return
       const target = event.target as HTMLElement | null
       const isEditable =
         target &&
@@ -89,7 +92,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [undo, redo, exportOpen])
+  }, [undo, redo, exportOpen, importOpen])
 
   const handleDragStart: DragDropEventHandlers['onDragStart'] = (event) => {
     const data = event.operation.source?.data
@@ -119,7 +122,8 @@ export function App() {
     resumeHistoryAfterDrag()
   }, [resumeHistoryAfterDrag])
 
-  const activePathItem = selectedPath ? doc.paths[selectedPath] : undefined
+  const rawActivePathItem = selectedPath ? doc.paths[selectedPath] : undefined
+  const activePathItem = isPlainRecord(rawActivePathItem) ? rawActivePathItem : undefined
   const isDraggingTemplate = draggingTemplate !== null
 
   return (
@@ -181,6 +185,18 @@ export function App() {
             <div className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
             <Button
               type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                flushTypingBatch()
+                setImportOpen(true)
+              }}
+            >
+              <Upload className="size-3.5" />
+              Import
+            </Button>
+            <Button
+              type="button"
               variant="default"
               size="sm"
               onClick={() => {
@@ -203,7 +219,7 @@ export function App() {
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">
             {activeView === 'template' &&
             selectedTemplate &&
-            doc.components?.schemas?.[selectedTemplate] ? (
+            isPlainRecord(doc.components?.schemas?.[selectedTemplate]) ? (
               <TemplateEditor
                 name={selectedTemplate}
                 isDraggingTemplate={isDraggingTemplate}
@@ -224,7 +240,7 @@ export function App() {
                     />
                     <Input
                       aria-label="Path summary"
-                      value={activePathItem.summary ?? ''}
+                      value={typeof activePathItem.summary === 'string' ? activePathItem.summary : ''}
                       placeholder="Path summary (optional)"
                       className="h-8 min-w-44 flex-1 text-xs"
                       onChange={(e) =>
@@ -294,6 +310,8 @@ export function App() {
           )
         }}
       </DragOverlay>
+
+      {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
 
       {exportOpen && (
         <ExportDialog

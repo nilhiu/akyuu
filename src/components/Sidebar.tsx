@@ -16,7 +16,13 @@ import { MethodBadge } from '@/components/MethodBadge'
 import { TEMPLATE_DRAG_TYPE, type TemplateDragData } from '@/components/dnd'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { findSchemaRefUsages, getPathMethods, type PathItemObject } from '@/lib/openapi'
+import {
+  findSchemaRefUsages,
+  getPathKeys,
+  getPathMethods,
+  getTemplateEntries,
+  type PathItemObject,
+} from '@/lib/openapi'
 import {
   buildPathTree,
   normalizeGroupPrefix,
@@ -415,9 +421,9 @@ export function Sidebar() {
   const [collapsedPrefixes, setCollapsedPrefixes] = useState<Record<string, true>>({})
   const [editingGroupPrefix, setEditingGroupPrefix] = useState<string | null>(null)
 
-  const pathKeys = Object.keys(doc.paths)
+  const pathKeys = getPathKeys(doc.paths)
   const pathTree = buildPathTree(pathKeys)
-  const templateEntries = Object.entries(doc.components?.schemas ?? {})
+  const templateEntries = getTemplateEntries(doc)
 
   const toggleGroup = (prefix: string) => {
     setCollapsedPrefixes((prev) => {
