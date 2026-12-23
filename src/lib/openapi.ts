@@ -25,6 +25,9 @@ export type FieldType = (typeof FIELD_TYPES)[number]
 export const PARAMETER_LOCATIONS = ['path', 'query', 'header', 'cookie'] as const
 export type ParameterLocation = (typeof PARAMETER_LOCATIONS)[number]
 
+export const OPERATION_PARAMETER_LOCATIONS = ['query', 'header', 'cookie'] as const
+export type OperationParameterLocation = (typeof OPERATION_PARAMETER_LOCATIONS)[number]
+
 export const DEFAULT_MEDIA_TYPE = 'application/json'
 export const SCHEMA_REF_PREFIX = '#/components/schemas/'
 
@@ -226,6 +229,129 @@ export function isDanglingSchemaRef(
 export function getPathMethods(pathItem: PathItemObject | undefined): HttpMethod[] {
   if (!pathItem) return []
   return HTTP_METHODS.filter((method) => isPlainRecord(pathItem[method]))
+}
+
+export function extractPathParameterNames(path: string): string[] {
+  const names: string[] = []
+  const seen = new Set<string>()
+  for (const match of path.matchAll(/\{([^{}/]+)\}/g)) {
+    const name = match[1].trim()
+    if (name.length > 0 && !seen.has(name)) {
+      seen.add(name)
+      names.push(name)
+    }
+  }
+  return names
+}
+
+export function resolvePathParameters(
+  path: string,
+  pathItem: PathItemObject | undefined,
+): ParameterObject[] {
+  const names = extractPathParameterNames(path)
+  if (names.length === 0) return []
+
+  const existingByName = new Map<string, ParameterObject>()
+  if (Array.isArray(pathItem?.parameters)) {
+    for (const param of pathItem.parameters) {
+      if (
+        isPlainRecord(param) &&
+        !param.$ref &&
+        param.in === 'path' &&
+        typeof param.name === 'string' &&
+        !existingByName.has(param.name)
+      ) {
+        existingByName.set(param.name, param)
+      }
+    }
+  }
+
+  return names.map((name) => {
+    const existing = existingByName.get(name)
+    if (existing) {
+      return existing
+    }
+    return {
+      name,
+      in: 'path',
+      required: true,
+      schema: { type: 'string' },
+    }
+  })
+}
+
+export function syncPathItemParameters(pathItem: PathItemObject, nextPath: string): void {
+  const nextNames = extractPathParameterNames(nextPath)
+  const existingParams = Array.isArray(pathItem.parameters) ? pathItem.parameters : []
+
+  const existingPathParams: ParameterObject[] = []
+  const otherParams: ParameterObject[] = []
+
+  for (const param of existingParams) {
+    if (isPlainRecord(param) && !param.$ref && param.in === 'path') {
+      existingPathParams.push(param)
+    } else {
+      otherParams.push(param)
+    }
+  }
+
+  const existingByName = new Map<string, ParameterObject>()
+  for (const param of existingPathParams) {
+    if (typeof param.name === 'string' && !existingByName.has(param.name)) {
+      existingByName.set(param.name, param)
+    }
+  }
+
+  const matchedOldNames = new Set<string>()
+  const unmatchedNewNames: string[] = []
+  for (const name of nextNames) {
+    if (existingByName.has(name)) {
+      matchedOldNames.add(name)
+    } else {
+      unmatchedNewNames.push(name)
+    }
+  }
+
+  const unmatchedOldParams: ParameterObject[] = []
+  for (const [name, param] of existingByName.entries()) {
+    if (!matchedOldNames.has(name)) {
+      unmatchedOldParams.push(param)
+    }
+  }
+
+  // Carry over schema, description, and x-* metadata when parameters are renamed in place
+  const renameMap = new Map<string, ParameterObject>()
+  if (unmatchedNewNames.length > 0 && unmatchedNewNames.length === unmatchedOldParams.length) {
+    for (let i = 0; i < unmatchedNewNames.length; i += 1) {
+      renameMap.set(unmatchedNewNames[i], unmatchedOldParams[i])
+    }
+  }
+
+  const syncedPathParams: ParameterObject[] = nextNames.map((name) => {
+    const source = existingByName.get(name) ?? renameMap.get(name)
+    if (source) {
+      return {
+        ...source,
+        name,
+        in: 'path',
+        required: true,
+        schema: isPlainRecord(source.schema) ? source.schema : { type: 'string' },
+      }
+    }
+    return {
+      name,
+      in: 'path',
+      required: true,
+      schema: { type: 'string' },
+    }
+  })
+
+  const merged = [...syncedPathParams, ...otherParams]
+  if (merged.length === 0) {
+    delete pathItem.parameters
+  } else {
+    pathItem.parameters = merged
+  }
 }
 
 export function getPrimaryMediaType(

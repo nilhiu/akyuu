@@ -3,9 +3,11 @@ import { validate } from '@scalar/openapi-parser'
 import {
   collectReferencedTemplates,
   createEmptyDocument,
+  extractPathParameterNames,
   findSchemaRefUsages,
   isDanglingSchemaRef,
   parseSchemaRef,
+  resolvePathParameters,
   schemaRef,
   type OpenApiDocument,
   type SchemaOwner,
@@ -54,11 +56,10 @@ test('assembles a valid plain OpenAPI 3.1 document from YAML/JSON bodies, paths,
   })
   actions.flushTypingBatch()
 
-  // Path parameter defaults to required: true; header parameter models request headers
-  actions.addParameter(path, 'post', 'path')
-  actions.updateParameter(path, 'post', 0, { name: 'id', schemaType: 'string' })
+  // Path parameter {id} is auto-created on pathItem.parameters; header parameter models request headers
+  actions.updatePathParameter(path, 'id', { schemaType: 'string', description: 'Book identifier' })
   actions.addParameter(path, 'post', 'header')
-  actions.updateParameter(path, 'post', 1, {
+  actions.updateParameter(path, 'post', 0, {
     name: 'X-Trace-Id',
     schemaType: 'string',
     required: false,
@@ -116,10 +117,20 @@ test('assembles a valid plain OpenAPI 3.1 document from YAML/JSON bodies, paths,
     description: 'Library service',
   })
 
-  const postOp = doc.paths['/books/{id}']?.post
+  const pathItem = doc.paths['/books/{id}']
+  expect(pathItem?.parameters).toEqual([
+    {
+      name: 'id',
+      in: 'path',
+      required: true,
+      description: 'Book identifier',
+      schema: { type: 'string' },
+    },
+  ])
+
+  const postOp = pathItem?.post
   expect(postOp?.summary).toBe('Create a book')
   expect(postOp?.parameters).toEqual([
-    { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
     {
       name: 'X-Trace-Id',
       in: 'header',
@@ -619,4 +630,219 @@ test('recovers safely from corrupt, non-object, partial, or throwing localStorag
   store.getState().resetCorruptStorage()
   expect(store.getState().corruptDraftRaw).toBeNull()
   expect(JSON.parse(corruptStorage.data[STORAGE_KEY]).info.title).toBe('In Memory Edit')
+})
+
+test('extracts, syncs, renames, preserves, and undoes path-item parameters from path templates', async () => {
+  // Extraction edge cases including anarchy/malformed templates
+  expect(extractPathParameterNames('/api/v1/users/{id}')).toEqual(['id'])
+  expect(extractPathParameterNames('/api/v1/orgs/{orgId}/users/{user_id}')).toEqual([
+    'orgId',
+    'user_id',
+  ])
+  expect(extractPathParameterNames('/files/{name}.{ext}')).toEqual(['name', 'ext'])
+  expect(extractPathParameterNames('/users/{id}/friends/{id}')).toEqual(['id'])
+  expect(extractPathParameterNames('/users/{}/empty/{   }/open/{unclosed/slash/{a/b}')).toEqual([])
+  expect(extractPathParameterNames('/users/{ trimmed }')).toEqual(['trimmed'])
+
+  // Seeded document with an imported non-path parameter and $ref parameter on pathItem.parameters
+  // plus a legacy path that lacks pathItem.parameters
+  const initialDoc: OpenApiDocument = {
+    openapi: '3.1.0',
+    info: { title: 'Users API', version: '1.0.0' },
+    paths: {
+      '/api/v1/users/{id}': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            description: 'Primary user ID',
+            schema: { type: 'integer' },
+            'x-param-meta': 'keep-me',
+          },
+          {
+            name: 'X-Tenant',
+            in: 'header',
+            schema: { type: 'string' },
+          },
+          {
+            $ref: '#/components/parameters/SharedParam',
+            name: '',
+            in: 'query',
+          },
+        ],
+        get: { responses: { '200': { description: 'OK' } } },
+        delete: { responses: { '204': { description: 'No Content' } } },
+      },
+      '/legacy/{slug}': {
+        get: { responses: { '200': { description: 'OK' } } },
+      },
+    },
+    components: {
+      schemas: {},
+    },
+  }
+
+  const store = createDraftStore({ initialDoc })
+  const actions = store.getState()
+
+  // Adding a new parameterized path seeds pathItem.parameters even with zero methods
+  const added = actions.addPath('/api/v1/items/{itemId}')
+  expect(added).toBe('/api/v1/items/{itemId}')
+  expect(store.getState().doc.paths[added]?.parameters).toEqual([
+    { name: 'itemId', in: 'path', required: true, schema: { type: 'string' } },
+  ])
+
+  // Updating description batches into one undo step; updating type keeps required: true
+  const historyBeforeDesc = store.temporal.getState().pastStates.length
+  actions.updatePathParameter(added, 'itemId', { description: 'I' })
+  actions.updatePathParameter(added, 'itemId', { description: 'Item' })
+  actions.updatePathParameter(added, 'itemId', { description: 'Item key' })
+  actions.flushTypingBatch()
+  expect(store.temporal.getState().pastStates.length).toBe(historyBeforeDesc + 1)
+
+  actions.updatePathParameter(added, 'itemId', { schemaType: 'integer' })
+  expect(store.getState().doc.paths[added]?.parameters).toEqual([
+    {
+      name: 'itemId',
+      in: 'path',
+      required: true,
+      description: 'Item key',
+      schema: { type: 'integer' },
+    },
+  ])
+
+  // Removing {itemId} from a path with no other parameters removes pathItem.parameters cleanly,
+  // and one Undo restores both the path string, active selection, and edited parameter metadata atomically
+  expect(actions.renamePath(added, '/api/v1/items')).toEqual({ ok: true })
+  expect(store.getState().selectedPath).toBe('/api/v1/items')
+  expect(store.getState().doc.paths['/api/v1/items']?.parameters).toBeUndefined()
+
+  actions.undo()
+  expect(store.getState().selectedPath).toBe('/api/v1/items/{itemId}')
+  expect(store.getState().doc.paths['/api/v1/items/{itemId}']?.parameters).toEqual([
+    {
+      name: 'itemId',
+      in: 'path',
+      required: true,
+      description: 'Item key',
+      schema: { type: 'integer' },
+    },
+  ])
+
+  // Adding a second path param preserves existing param's type, description, x-* and non-path params
+  expect(actions.renamePath('/api/v1/users/{id}', '/api/v1/orgs/{orgId}/users/{id}')).toEqual({
+    ok: true,
+  })
+  expect(store.getState().doc.paths['/api/v1/orgs/{orgId}/users/{id}']?.parameters).toEqual([
+    { name: 'orgId', in: 'path', required: true, schema: { type: 'string' } },
+    {
+      name: 'id',
+      in: 'path',
+      required: true,
+      description: 'Primary user ID',
+      schema: { type: 'integer' },
+      'x-param-meta': 'keep-me',
+    },
+    { name: 'X-Tenant', in: 'header', schema: { type: 'string' } },
+    { $ref: '#/components/parameters/SharedParam', name: '', in: 'query' },
+  ])
+
+  // Renaming {id} -> {userId} in place carries over schema, description, and x-* metadata
+  expect(
+    actions.renamePath('/api/v1/orgs/{orgId}/users/{id}', '/api/v1/orgs/{orgId}/users/{userId}'),
+  ).toEqual({ ok: true })
+  expect(store.getState().doc.paths['/api/v1/orgs/{orgId}/users/{userId}']?.parameters).toEqual([
+    { name: 'orgId', in: 'path', required: true, schema: { type: 'string' } },
+    {
+      name: 'userId',
+      in: 'path',
+      required: true,
+      description: 'Primary user ID',
+      schema: { type: 'integer' },
+      'x-param-meta': 'keep-me',
+    },
+    { name: 'X-Tenant', in: 'header', schema: { type: 'string' } },
+    { $ref: '#/components/parameters/SharedParam', name: '', in: 'query' },
+  ])
+
+  // Reordering params keeps each param's own metadata in the new template order
+  actions.updatePathParameter('/api/v1/orgs/{orgId}/users/{userId}', 'orgId', {
+    description: 'Org key',
+  })
+  actions.flushTypingBatch()
+  expect(
+    actions.renamePath(
+      '/api/v1/orgs/{orgId}/users/{userId}',
+      '/api/v1/users/{userId}/orgs/{orgId}',
+    ),
+  ).toEqual({ ok: true })
+  expect(
+    store.getState().doc.paths['/api/v1/users/{userId}/orgs/{orgId}']?.parameters?.slice(0, 2),
+  ).toEqual([
+    {
+      name: 'userId',
+      in: 'path',
+      required: true,
+      description: 'Primary user ID',
+      schema: { type: 'integer' },
+      'x-param-meta': 'keep-me',
+    },
+    {
+      name: 'orgId',
+      in: 'path',
+      required: true,
+      description: 'Org key',
+      schema: { type: 'string' },
+    },
+  ])
+
+  // Removing all {param} segments still preserves imported non-path and $ref parameters
+  expect(actions.renamePath('/api/v1/users/{userId}/orgs/{orgId}', '/api/v1/users')).toEqual({
+    ok: true,
+  })
+  expect(store.getState().doc.paths['/api/v1/users']?.parameters).toEqual([
+    { name: 'X-Tenant', in: 'header', schema: { type: 'string' } },
+    { $ref: '#/components/parameters/SharedParam', name: '', in: 'query' },
+  ])
+
+  // Legacy/imported path lacking pathItem.parameters resolves cleanly without mutating doc on read,
+  // and materializes onto pathItem.parameters when edited
+  expect(store.getState().doc.paths['/legacy/{slug}']?.parameters).toBeUndefined()
+  expect(
+    resolvePathParameters('/legacy/{slug}', store.getState().doc.paths['/legacy/{slug}']),
+  ).toEqual([{ name: 'slug', in: 'path', required: true, schema: { type: 'string' } }])
+  expect(store.getState().doc.paths['/legacy/{slug}']?.parameters).toBeUndefined()
+
+  actions.updatePathParameter('/legacy/{slug}', 'slug', {
+    schemaType: 'string',
+    description: 'URL slug',
+  })
+  actions.flushTypingBatch()
+  expect(store.getState().doc.paths['/legacy/{slug}']?.parameters).toEqual([
+    {
+      name: 'slug',
+      in: 'path',
+      required: true,
+      description: 'URL slug',
+      schema: { type: 'string' },
+    },
+  ])
+
+  // Validate a clean multi-method document with shared pathItem.parameters under @scalar/openapi-parser
+  const cleanStore = createDraftStore({ initialDoc: createEmptyDocument() })
+  const clean = cleanStore.getState()
+  const usersPath = clean.addPath('/api/v1/orgs/{orgId}/users/{id}')
+  clean.updatePathParameter(usersPath, 'orgId', { description: 'Organization identifier' })
+  clean.updatePathParameter(usersPath, 'id', {
+    schemaType: 'integer',
+    description: 'User identifier',
+  })
+  clean.flushTypingBatch()
+  clean.addMethod(usersPath, 'get')
+  clean.addMethod(usersPath, 'delete')
+
+  const validation = await validate(JSON.stringify(cleanStore.getState().doc))
+  expect(validation.valid).toBe(true)
+  expect(validation.errors ?? []).toEqual([])
 })

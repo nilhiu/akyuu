@@ -40,24 +40,32 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   await page.getByLabel('API version').fill('2.0.0')
   await page.getByLabel('API version').blur()
 
-  // Add a new path and rename it
+  // Add a new path and rename it -> {id} path parameter appears immediately before any method exists
   await page.getByRole('button', { name: 'Add path', exact: true }).click()
   const pathInput = page.getByLabel('Active path', { exact: true })
   await pathInput.fill('/users/{id}')
   await pathInput.press('Enter')
+
+  const requestCol = page.getByRole('region', { name: 'Request column' })
+  await expect(requestCol).toContainText('{id}')
+  await requestCol.getByLabel('Path parameter id type', { exact: true }).selectOption('integer')
+  await requestCol.getByLabel('Path parameter id description', { exact: true }).fill('User identifier')
+  await requestCol.getByLabel('Path parameter id description', { exact: true }).blur()
 
   // Column 1: Add POST method and operation summary
   await page.getByRole('button', { name: 'Add POST method' }).click()
   await page.getByLabel('Operation summary').fill('Create user')
   await page.getByLabel('Operation summary').blur()
 
-  // Column 2: Add path and header parameters + nested YAML request body
-  await page.getByRole('button', { name: 'Add path parameter' }).click()
+  // Column 2: Path parameter stays synced (no manual + path button); add header parameter + nested YAML request body
+  await expect(requestCol.getByRole('button', { name: 'Add path parameter' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Add header parameter' }).click()
-  await page.getByLabel('Parameter 2 name').fill('X-Trace-Id')
-  await page.getByLabel('Parameter 2 name').blur()
+  await expect(requestCol).toContainText('Path parameters')
+  await expect(requestCol).toContainText('Operation parameters')
+  await expect(requestCol).toContainText('Specific to POST')
+  await page.getByLabel('Parameter 1 name').fill('X-Trace-Id')
+  await page.getByLabel('Parameter 1 name').blur()
 
-  const requestCol = page.getByRole('region', { name: 'Request column' })
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
   await reqYaml.fill(
     [
@@ -140,6 +148,13 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
     paths: Record<
       string,
       {
+        parameters?: Array<{
+          name: string
+          in: string
+          required?: boolean
+          description?: string
+          schema?: { type?: string }
+        }>
         post?: {
           summary?: string
           parameters?: Array<{ name: string; in: string }>
@@ -177,12 +192,18 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   expect(doc.openapi).toBe('3.1.0')
   expect(doc.info.title).toBe('Chronicle API')
   expect(doc.info.version).toBe('2.0.0')
+  expect(doc.paths['/users/{id}']?.parameters).toEqual([
+    {
+      name: 'id',
+      in: 'path',
+      required: true,
+      description: 'User identifier',
+      schema: { type: 'integer' },
+    },
+  ])
   const postOp = doc.paths['/users/{id}']?.post
   expect(postOp?.summary).toBe('Create user')
-  expect(postOp?.parameters?.map((p) => `${p.in}:${p.name}`)).toEqual([
-    'path:id',
-    'header:X-Trace-Id',
-  ])
+  expect(postOp?.parameters?.map((p) => `${p.in}:${p.name}`)).toEqual(['header:X-Trace-Id'])
   expect(postOp?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
     '#/components/schemas/User',
   )
@@ -213,6 +234,14 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
     .getByRole('region', { name: 'Paths' })
     .getByRole('button', { name: /^\/users\/\{id\}/ })
     .click()
+  await expect(
+    page.getByRole('region', { name: 'Request column' }).getByLabel('Path parameter id type'),
+  ).toHaveValue('integer')
+  await expect(
+    page
+      .getByRole('region', { name: 'Request column' })
+      .getByLabel('Path parameter id description'),
+  ).toHaveValue('User identifier')
   await expect(page.getByRole('region', { name: 'Request column' })).toContainText(
     '$ref: #/components/schemas/User',
   )
@@ -404,6 +433,101 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await expect(page.getByRole('listitem', { name: 'Template Account' })).toBeVisible()
   await expect(requestCol).not.toContainText('Missing template: Account')
   await expect(res200).not.toContainText('Missing template: Account')
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test('syncs path parameters from path input across methods, renames, undo, and malformed templates', async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  const requestCol = page.getByRole('region', { name: 'Request column' })
+  const methodCol = page.getByRole('region', { name: 'Method column' })
+
+  // Create a path with two path parameters before adding any method
+  await page.getByRole('button', { name: 'Add path', exact: true }).click()
+  const pathInput = page.getByLabel('Active path', { exact: true })
+  await pathInput.fill('/api/v1/orgs/{orgId}/users/{id}')
+  await pathInput.press('Enter')
+
+  await expect(requestCol).toContainText('{orgId}')
+  await expect(requestCol).toContainText('{id}')
+  await requestCol.getByLabel('Path parameter id type', { exact: true }).selectOption('integer')
+  await requestCol.getByLabel('Path parameter id description', { exact: true }).fill('User key')
+  await requestCol.getByLabel('Path parameter id description', { exact: true }).blur()
+
+  // Add GET and DELETE and verify path parameters are shared across both methods
+  await page.getByRole('button', { name: 'Add GET method' }).click()
+  await expect(requestCol.getByLabel('Path parameter id type', { exact: true })).toHaveValue(
+    'integer',
+  )
+  await expect(
+    requestCol.getByLabel('Path parameter id description', { exact: true }),
+  ).toHaveValue('User key')
+
+  await page.getByRole('button', { name: 'Add DELETE method' }).click()
+  await expect(requestCol.getByLabel('Path parameter id type', { exact: true })).toHaveValue(
+    'integer',
+  )
+  await expect(
+    requestCol.getByLabel('Path parameter id description', { exact: true }),
+  ).toHaveValue('User key')
+
+  // Rename {id} -> {userId} in the path input and observe preserved type + description
+  await pathInput.fill('/api/v1/orgs/{orgId}/users/{userId}')
+  await pathInput.press('Enter')
+  await expect(requestCol).not.toContainText('{id}')
+  await expect(requestCol).toContainText('{userId}')
+  await expect(requestCol.getByLabel('Path parameter userId type', { exact: true })).toHaveValue(
+    'integer',
+  )
+  await expect(
+    requestCol.getByLabel('Path parameter userId description', { exact: true }),
+  ).toHaveValue('User key')
+
+  // Switch back to GET to confirm the renamed path parameter updated for all methods
+  await methodCol.getByRole('button', { name: /^get\b/i }).click()
+  await expect(requestCol.getByLabel('Path parameter userId type', { exact: true })).toHaveValue(
+    'integer',
+  )
+
+  // Remove all parameters from path, then Undo in a single step to restore path + metadata
+  await pathInput.fill('/api/v1/orgs')
+  await pathInput.press('Enter')
+  await expect(requestCol).not.toContainText('{orgId}')
+  await expect(requestCol).not.toContainText('{userId}')
+
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(pathInput).toHaveValue('/api/v1/orgs/{orgId}/users/{userId}')
+  await expect(requestCol.getByLabel('Path parameter userId type', { exact: true })).toHaveValue(
+    'integer',
+  )
+  await expect(
+    requestCol.getByLabel('Path parameter userId description', { exact: true }),
+  ).toHaveValue('User key')
+
+  // Chaos inputs: malformed braces and duplicate parameter names never crash the app
+  await pathInput.fill('/api/v1/users/{unclosed')
+  await pathInput.press('Enter')
+  await expect(requestCol).not.toContainText('{unclosed}')
+
+  await pathInput.fill('/api/v1/users/{}')
+  await pathInput.press('Enter')
+  await expect(requestCol).toContainText('Parameters & Headers (0)')
+
+  await pathInput.fill('/api/v1/users/{id}/friends/{id}')
+  await pathInput.press('Enter')
+  await expect(requestCol.getByLabel('Path parameter id type', { exact: true })).toHaveCount(1)
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
