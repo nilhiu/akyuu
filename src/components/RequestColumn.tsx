@@ -14,14 +14,59 @@ import {
   resolvePathParameters,
   type FieldType,
   type HttpMethod,
-  type ParameterLocation,
+  type OperationParameterLocation,
   type ParameterObject,
 } from '@/lib/openapi'
 import { useDraftStore } from '@/lib/store'
 
 const PRIMITIVE_PARAM_TYPES = FIELD_TYPES.filter((t) => t !== 'object' && t !== 'array')
 
-function PathParametersList({
+interface OperationParameterSectionConfig {
+  location: OperationParameterLocation
+  heading: string
+  sectionLabel: string
+  buttonText: string
+  addAriaLabel: string
+  singularLabel: string
+  namePlaceholder: string
+}
+
+const OPERATION_PARAMETER_SECTIONS: readonly OperationParameterSectionConfig[] = [
+  {
+    location: 'query',
+    heading: 'Query',
+    sectionLabel: 'Query parameters',
+    buttonText: 'Query',
+    addAriaLabel: 'Add query parameter',
+    singularLabel: 'Query parameter',
+    namePlaceholder: 'param',
+  },
+  {
+    location: 'header',
+    heading: 'Headers',
+    sectionLabel: 'Header parameters',
+    buttonText: 'Header',
+    addAriaLabel: 'Add header parameter',
+    singularLabel: 'Header parameter',
+    namePlaceholder: 'X-Header',
+  },
+  {
+    location: 'cookie',
+    heading: 'Cookies',
+    sectionLabel: 'Cookie parameters',
+    buttonText: 'Cookie',
+    addAriaLabel: 'Add cookie parameter',
+    singularLabel: 'Cookie parameter',
+    namePlaceholder: 'session',
+  },
+]
+
+interface IndexedParameter {
+  param: ParameterObject
+  index: number
+}
+
+function PathParametersSection({
   path,
   parameters,
 }: {
@@ -34,58 +79,149 @@ function PathParametersList({
   if (parameters.length === 0) return null
 
   return (
-    <div className="space-y-1.5" aria-label="Path parameters">
+    <section className="space-y-2" aria-label="Path parameters">
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <span className="text-[11px] font-medium text-muted-foreground">Path parameters</span>
+        <h3 className="text-xs font-semibold text-foreground">Path ({parameters.length})</h3>
         <span className="text-[11px] text-muted-foreground">
           From path · shared across all methods
         </span>
       </div>
-      {parameters.map((param) => (
-        <div key={param.name} className="rounded-md border border-border bg-card p-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <code className="inline-flex h-7 min-w-24 flex-1 items-center rounded-md border border-border/80 bg-muted/40 px-2 font-mono text-xs font-medium text-foreground">
-              {`{${param.name}}`}
-            </code>
-            <Badge variant="secondary" className="h-7 px-2 font-mono text-[11px]">
-              path
-            </Badge>
-            <select
-              aria-label={`Path parameter ${param.name} type`}
-              value={getSchemaPrimaryType(param.schema)}
+      <div className="space-y-1.5">
+        {parameters.map((param) => (
+          <div key={param.name} className="rounded-md border border-border bg-card p-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <code className="inline-flex h-7 min-w-24 flex-1 items-center rounded-md border border-border/80 bg-muted/40 px-2 font-mono text-xs font-medium text-foreground">
+                {`{${param.name}}`}
+              </code>
+              <select
+                aria-label={`Path parameter ${param.name} type`}
+                value={getSchemaPrimaryType(param.schema)}
+                onChange={(e) =>
+                  updatePathParameter(path, param.name, {
+                    schemaType: e.target.value as FieldType,
+                  })
+                }
+                className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
+              >
+                {PRIMITIVE_PARAM_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <Badge
+                variant="outline"
+                title="Path parameters are always required in OpenAPI"
+                className="h-7 px-2 text-[11px] text-muted-foreground"
+              >
+                required
+              </Badge>
+            </div>
+            <Input
+              aria-label={`Path parameter ${param.name} description`}
+              value={param.description ?? ''}
+              placeholder="Description (optional)"
+              className="mt-1.5 h-7 text-xs"
               onChange={(e) =>
-                updatePathParameter(path, param.name, {
-                  schemaType: e.target.value as FieldType,
-                })
+                updatePathParameter(path, param.name, { description: e.target.value })
               }
-              className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
-            >
-              {PRIMITIVE_PARAM_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <Badge
-              variant="outline"
-              title="Path parameters are always required in OpenAPI"
-              className="h-7 px-2 text-[11px] text-muted-foreground"
-            >
-              required
-            </Badge>
+              onBlur={flushTypingBatch}
+            />
           </div>
-          <Input
-            aria-label={`Path parameter ${param.name} description`}
-            value={param.description ?? ''}
-            placeholder="Description (optional)"
-            className="mt-1.5 h-7 text-xs"
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function OperationParameterCard({
+  path,
+  method,
+  param,
+  index,
+  position,
+  singularLabel,
+  removeKindLabel,
+  namePlaceholder,
+  locationBadge,
+}: {
+  path: string
+  method: HttpMethod
+  param: ParameterObject
+  index: number
+  position: number
+  singularLabel: string
+  removeKindLabel: string
+  namePlaceholder: string
+  locationBadge?: string
+}) {
+  const updateParameter = useDraftStore((s) => s.updateParameter)
+  const removeParameter = useDraftStore((s) => s.removeParameter)
+  const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+
+  return (
+    <div className="rounded-md border border-border bg-card p-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Input
+          aria-label={`${singularLabel} ${position} name`}
+          value={param.name ?? ''}
+          placeholder={namePlaceholder}
+          className="h-7 min-w-24 flex-1 font-mono text-xs"
+          onChange={(e) => updateParameter(path, method, index, { name: e.target.value })}
+          onBlur={flushTypingBatch}
+        />
+        {locationBadge && (
+          <Badge variant="secondary" className="h-7 px-2 font-mono text-[11px]">
+            {locationBadge}
+          </Badge>
+        )}
+        <select
+          aria-label={`${singularLabel} ${position} type`}
+          value={getSchemaPrimaryType(param.schema)}
+          onChange={(e) =>
+            updateParameter(path, method, index, {
+              schemaType: e.target.value as FieldType,
+            })
+          }
+          className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
+        >
+          {PRIMITIVE_PARAM_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+        <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-muted-foreground select-none">
+          <input
+            type="checkbox"
+            aria-label={`${singularLabel} ${position} required`}
+            checked={Boolean(param.required)}
             onChange={(e) =>
-              updatePathParameter(path, param.name, { description: e.target.value })
+              updateParameter(path, method, index, { required: e.target.checked })
             }
-            onBlur={flushTypingBatch}
+            className="size-3.5 accent-primary"
           />
-        </div>
-      ))}
+          Req
+        </label>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Remove ${removeKindLabel} ${param.name || position}`}
+          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          onClick={() => removeParameter(path, method, index)}
+        >
+          <Trash2 className="size-3" />
+        </Button>
+      </div>
+      <Input
+        aria-label={`${singularLabel} ${position} description`}
+        value={param.description ?? ''}
+        placeholder="Description (optional)"
+        className="mt-1.5 h-7 text-xs"
+        onChange={(e) => updateParameter(path, method, index, { description: e.target.value })}
+        onBlur={flushTypingBatch}
+      />
     </div>
   )
 }
@@ -102,7 +238,6 @@ export function RequestColumn({
   const pathItem = useDraftStore((s) => s.doc.paths[path])
   const op = useDraftStore((s) => (method ? s.doc.paths[path]?.[method] : undefined))
   const addParameter = useDraftStore((s) => s.addParameter)
-  const updateParameter = useDraftStore((s) => s.updateParameter)
   const removeParameter = useDraftStore((s) => s.removeParameter)
   const updateRequestBodyMeta = useDraftStore((s) => s.updateRequestBodyMeta)
   const renameRequestMediaType = useDraftStore((s) => s.renameRequestMediaType)
@@ -124,9 +259,10 @@ export function RequestColumn({
         </header>
         {pathParameters.length > 0 ? (
           <div className="flex-1 space-y-5 overflow-y-auto p-3">
-            <PathParametersList path={path} parameters={pathParameters} />
+            <PathParametersSection path={path} parameters={pathParameters} />
             <p className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-              Select or add an HTTP method to define query/header parameters and request body.
+              Select or add an HTTP method to define query, header, or cookie parameters and request
+              body.
             </p>
           </div>
         ) : (
@@ -139,7 +275,22 @@ export function RequestColumn({
   }
 
   const parameters = op.parameters ?? []
-  const totalParamCount = pathParameters.length + parameters.length
+  const byLocation: Record<OperationParameterLocation, IndexedParameter[]> = {
+    query: [],
+    header: [],
+    cookie: [],
+  }
+  const otherParams: IndexedParameter[] = []
+
+  // Keep original op.parameters indices so interleaved edits/deletes target the exact item
+  parameters.forEach((param, index) => {
+    if (!param.$ref && (OPERATION_PARAMETER_LOCATIONS as readonly string[]).includes(param.in)) {
+      byLocation[param.in as OperationParameterLocation].push({ param, index })
+    } else {
+      otherParams.push({ param, index })
+    }
+  })
+
   const hasBody = Boolean(op.requestBody)
   const mediaType = getPrimaryMediaType(op.requestBody?.content)
 
@@ -157,142 +308,108 @@ export function RequestColumn({
         </div>
       </header>
 
-      <div className="flex-1 space-y-5 overflow-y-auto p-3">
-        {/* Parameters & Request Headers */}
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-foreground">
-              Parameters &amp; Headers ({totalParamCount})
-            </h3>
-            <div className="flex flex-wrap gap-1">
-              {OPERATION_PARAMETER_LOCATIONS.map((loc) => (
-                <Button
-                  key={loc}
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  aria-label={`Add ${loc} parameter`}
-                  onClick={() => addParameter(path, method, loc)}
-                >
-                  <Plus className="size-3" />
-                  {loc}
-                </Button>
-              ))}
+      <div className="flex-1 space-y-4 overflow-y-auto p-3">
+        {/* Parameters grouped by kind: Path (when present), Query, Headers, Cookies */}
+        <div className="divide-y divide-border/60">
+          {pathParameters.length > 0 && (
+            <div className="py-2.5 first:pt-0 last:pb-0">
+              <PathParametersSection path={path} parameters={pathParameters} />
             </div>
-          </div>
+          )}
 
-          {totalParamCount === 0 ? (
-            <p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-              No parameters yet. Add <code className="font-mono">{'{param}'}</code> to the path or
-              add query, header, or cookie parameters.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              <PathParametersList path={path} parameters={pathParameters} />
-              {parameters.length > 0 && (
-                <div className="space-y-1.5" aria-label="Operation parameters">
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="text-[11px] font-medium text-muted-foreground">
-                      Operation parameters
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Specific to {method.toUpperCase()}
-                    </span>
-                  </div>
-                  {parameters.map((param, idx) => {
-                    const locationOptions = (
-                      OPERATION_PARAMETER_LOCATIONS as readonly string[]
-                    ).includes(param.in)
-                      ? OPERATION_PARAMETER_LOCATIONS
-                      : [...OPERATION_PARAMETER_LOCATIONS, param.in]
-
-                    return (
-                      <div
-                        key={`${param.in}-${idx}`}
-                        className="rounded-md border border-border bg-card p-2"
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Input
-                            aria-label={`Parameter ${idx + 1} name`}
-                            value={param.name}
-                            placeholder="name"
-                            className="h-7 min-w-24 flex-1 font-mono text-xs"
-                            onChange={(e) =>
-                              updateParameter(path, method, idx, { name: e.target.value })
-                            }
-                            onBlur={flushTypingBatch}
-                          />
-                          <select
-                            aria-label={`Parameter ${idx + 1} location`}
-                            value={param.in}
-                            onChange={(e) =>
-                              updateParameter(path, method, idx, {
-                                in: e.target.value as ParameterLocation,
-                              })
-                            }
-                            className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
-                          >
-                            {locationOptions.map((loc) => (
-                              <option key={loc} value={loc}>
-                                {loc}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            aria-label={`Parameter ${idx + 1} type`}
-                            value={getSchemaPrimaryType(param.schema)}
-                            onChange={(e) =>
-                              updateParameter(path, method, idx, {
-                                schemaType: e.target.value as FieldType,
-                              })
-                            }
-                            className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
-                          >
-                            {PRIMITIVE_PARAM_TYPES.map((t) => (
-                              <option key={t} value={t}>
-                                {t}
-                              </option>
-                            ))}
-                          </select>
-                          <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-muted-foreground select-none">
-                            <input
-                              type="checkbox"
-                              aria-label={`Parameter ${idx + 1} required`}
-                              checked={Boolean(param.required)}
-                              onChange={(e) =>
-                                updateParameter(path, method, idx, { required: e.target.checked })
-                              }
-                              className="size-3.5 accent-primary"
-                            />
-                            Req
-                          </label>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Remove parameter ${param.name || idx + 1}`}
-                            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => removeParameter(path, method, idx)}
-                          >
-                            <Trash2 className="size-3" />
-                          </Button>
-                        </div>
-                        <Input
-                          aria-label={`Parameter ${idx + 1} description`}
-                          value={param.description ?? ''}
-                          placeholder="Description (optional)"
-                          className="mt-1.5 h-7 text-xs"
-                          onChange={(e) =>
-                            updateParameter(path, method, idx, { description: e.target.value })
-                          }
-                          onBlur={flushTypingBatch}
-                        />
-                      </div>
-                    )
-                  })}
+          {OPERATION_PARAMETER_SECTIONS.map((section) => {
+            const items = byLocation[section.location]
+            return (
+              <section
+                key={section.location}
+                aria-label={section.sectionLabel}
+                className="space-y-2 py-2.5 first:pt-0 last:pb-0"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-foreground">
+                    {section.heading} ({items.length})
+                  </h3>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    aria-label={section.addAriaLabel}
+                    onClick={() => addParameter(path, method, section.location)}
+                  >
+                    <Plus className="size-3" />
+                    {section.buttonText}
+                  </Button>
                 </div>
-              )}
-            </div>
+
+                {items.length > 0 && (
+                  <div className="space-y-1.5">
+                    {items.map(({ param, index }, pos) => (
+                      <OperationParameterCard
+                        key={index}
+                        path={path}
+                        method={method}
+                        param={param}
+                        index={index}
+                        position={pos + 1}
+                        singularLabel={section.singularLabel}
+                        removeKindLabel={`${section.location} parameter`}
+                        namePlaceholder={section.namePlaceholder}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+
+          {otherParams.length > 0 && (
+            <section
+              aria-label="Other parameters"
+              className="space-y-2 py-2.5 first:pt-0 last:pb-0"
+            >
+              <h3 className="text-xs font-semibold text-foreground">
+                Other parameters ({otherParams.length})
+              </h3>
+              <div className="space-y-1.5">
+                {otherParams.map(({ param, index }, pos) =>
+                  param.$ref ? (
+                    <div
+                      key={index}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border bg-card p-2"
+                    >
+                      <code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                        $ref: {param.$ref}
+                      </code>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Remove referenced parameter ${param.$ref}`}
+                        className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => removeParameter(path, method, index)}
+                      >
+                        <Trash2 className="size-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <OperationParameterCard
+                      key={index}
+                      path={path}
+                      method={method}
+                      param={param}
+                      index={index}
+                      position={pos + 1}
+                      singularLabel="Other parameter"
+                      removeKindLabel="parameter"
+                      namePlaceholder="name"
+                      locationBadge={
+                        typeof param.in === 'string' && param.in ? param.in : 'unknown'
+                      }
+                    />
+                  ),
+                )}
+              </div>
+            </section>
           )}
         </div>
 

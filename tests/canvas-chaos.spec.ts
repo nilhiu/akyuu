@@ -57,14 +57,45 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   await page.getByLabel('Operation summary').fill('Create user')
   await page.getByLabel('Operation summary').blur()
 
-  // Column 2: Path parameter stays synced (no manual + path button); add header parameter + nested YAML request body
+  // Column 2: Path parameter stays synced (no manual + path button); add interleaved header, query,
+  // and cookie parameters across separate peer sections (no location dropdown)
   await expect(requestCol.getByRole('button', { name: 'Add path parameter' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Add header parameter' }).click()
-  await expect(requestCol).toContainText('Path parameters')
-  await expect(requestCol).toContainText('Operation parameters')
-  await expect(requestCol).toContainText('Specific to POST')
-  await page.getByLabel('Parameter 1 name').fill('X-Trace-Id')
-  await page.getByLabel('Parameter 1 name').blur()
+  await expect(requestCol).not.toContainText('Operation parameters')
+
+  const pathParamsSection = requestCol.getByRole('region', { name: 'Path parameters' })
+  const queryParamsSection = requestCol.getByRole('region', { name: 'Query parameters' })
+  const headerParamsSection = requestCol.getByRole('region', { name: 'Header parameters' })
+  const cookieParamsSection = requestCol.getByRole('region', { name: 'Cookie parameters' })
+
+  await expect(pathParamsSection).toContainText('Path (1)')
+  await expect(queryParamsSection).toContainText('Query (0)')
+  await expect(headerParamsSection).toContainText('Headers (0)')
+  await expect(cookieParamsSection).toContainText('Cookies (0)')
+
+  await headerParamsSection.getByRole('button', { name: 'Add header parameter' }).click()
+  await headerParamsSection.getByLabel('Header parameter 1 name').fill('X-Trace-Id')
+  await headerParamsSection.getByLabel('Header parameter 1 name').blur()
+  // Only the type <select> exists per parameter card — no location dropdown
+  await expect(headerParamsSection.locator('select')).toHaveCount(1)
+
+  await queryParamsSection.getByRole('button', { name: 'Add query parameter' }).click()
+  await queryParamsSection.getByLabel('Query parameter 1 name').fill('dryRun')
+  await queryParamsSection.getByLabel('Query parameter 1 name').blur()
+
+  await cookieParamsSection.getByRole('button', { name: 'Add cookie parameter' }).click()
+  await cookieParamsSection.getByLabel('Cookie parameter 1 name').fill('sid')
+  await cookieParamsSection.getByLabel('Cookie parameter 1 name').blur()
+
+  await queryParamsSection.getByRole('button', { name: 'Add query parameter' }).click()
+  await queryParamsSection.getByLabel('Query parameter 2 name').fill('limit')
+  await queryParamsSection.getByLabel('Query parameter 2 name').blur()
+  await queryParamsSection.getByLabel('Query parameter 2 type').selectOption('integer')
+  await queryParamsSection.getByLabel('Query parameter 2 required').check()
+
+  // Remove the first query parameter while interleaved with header & cookie entries
+  await queryParamsSection.getByRole('button', { name: 'Remove query parameter dryRun' }).click()
+  await expect(queryParamsSection).toContainText('Query (1)')
+  await expect(queryParamsSection.getByLabel('Query parameter 1 name')).toHaveValue('limit')
 
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
   await reqYaml.fill(
@@ -157,7 +188,12 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
         }>
         post?: {
           summary?: string
-          parameters?: Array<{ name: string; in: string }>
+          parameters?: Array<{
+            name: string
+            in: string
+            required?: boolean
+            schema?: { type?: string }
+          }>
           requestBody?: { content?: Record<string, { schema?: { $ref?: string } }> }
           responses?: Record<
             string,
@@ -203,7 +239,17 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   ])
   const postOp = doc.paths['/users/{id}']?.post
   expect(postOp?.summary).toBe('Create user')
-  expect(postOp?.parameters?.map((p) => `${p.in}:${p.name}`)).toEqual(['header:X-Trace-Id'])
+  expect(postOp?.parameters?.map((p) => `${p.in}:${p.name}`)).toEqual([
+    'header:X-Trace-Id',
+    'cookie:sid',
+    'query:limit',
+  ])
+  expect(postOp?.parameters?.[2]).toMatchObject({
+    name: 'limit',
+    in: 'query',
+    required: true,
+    schema: { type: 'integer' },
+  })
   expect(postOp?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
     '#/components/schemas/User',
   )
@@ -242,6 +288,24 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
       .getByRole('region', { name: 'Request column' })
       .getByLabel('Path parameter id description'),
   ).toHaveValue('User identifier')
+  await expect(
+    page
+      .getByRole('region', { name: 'Request column' })
+      .getByRole('region', { name: 'Query parameters' })
+      .getByLabel('Query parameter 1 name'),
+  ).toHaveValue('limit')
+  await expect(
+    page
+      .getByRole('region', { name: 'Request column' })
+      .getByRole('region', { name: 'Header parameters' })
+      .getByLabel('Header parameter 1 name'),
+  ).toHaveValue('X-Trace-Id')
+  await expect(
+    page
+      .getByRole('region', { name: 'Request column' })
+      .getByRole('region', { name: 'Cookie parameters' })
+      .getByLabel('Cookie parameter 1 name'),
+  ).toHaveValue('sid')
   await expect(page.getByRole('region', { name: 'Request column' })).toContainText(
     '$ref: #/components/schemas/User',
   )
@@ -454,6 +518,18 @@ test('syncs path parameters from path input across methods, renames, undo, and m
   const requestCol = page.getByRole('region', { name: 'Request column' })
   const methodCol = page.getByRole('region', { name: 'Method column' })
 
+  // Starter /hello path has no {param} segments, so Path section stays hidden while Query/Headers/Cookies show
+  await expect(requestCol.getByRole('region', { name: 'Path parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toContainText(
+    'Query (0)',
+  )
+  await expect(requestCol.getByRole('region', { name: 'Header parameters' })).toContainText(
+    'Headers (0)',
+  )
+  await expect(requestCol.getByRole('region', { name: 'Cookie parameters' })).toContainText(
+    'Cookies (0)',
+  )
+
   // Create a path with two path parameters before adding any method
   await page.getByRole('button', { name: 'Add path', exact: true }).click()
   const pathInput = page.getByLabel('Active path', { exact: true })
@@ -523,11 +599,90 @@ test('syncs path parameters from path input across methods, renames, undo, and m
 
   await pathInput.fill('/api/v1/users/{}')
   await pathInput.press('Enter')
-  await expect(requestCol).toContainText('Parameters & Headers (0)')
+  await expect(requestCol.getByRole('region', { name: 'Path parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toContainText(
+    'Query (0)',
+  )
 
   await pathInput.fill('/api/v1/users/{id}/friends/{id}')
   await pathInput.press('Enter')
   await expect(requestCol.getByLabel('Path parameter id type', { exact: true })).toHaveCount(1)
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test('surfaces imported $ref and non-standard operation parameters safely without dropping them', async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'akyuu:draft',
+      JSON.stringify({
+        openapi: '3.1.0',
+        info: { title: 'Imported API', version: '1.0.0' },
+        paths: {
+          '/search': {
+            get: {
+              parameters: [
+                { name: 'q', in: 'query', schema: { type: 'string' } },
+                { $ref: '#/components/parameters/SharedPage' },
+                { name: 'raw', in: 'querystring', schema: { type: 'string' } },
+              ],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+        components: { schemas: {} },
+      }),
+    )
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  const requestCol = page.getByRole('region', { name: 'Request column' })
+  const querySection = requestCol.getByRole('region', { name: 'Query parameters' })
+  const otherSection = requestCol.getByRole('region', { name: 'Other parameters' })
+
+  await expect(querySection).toContainText('Query (1)')
+  await expect(querySection.getByLabel('Query parameter 1 name')).toHaveValue('q')
+
+  await expect(otherSection).toContainText('Other parameters (2)')
+  await expect(otherSection).toContainText('$ref: #/components/parameters/SharedPage')
+  await expect(otherSection).toContainText('querystring')
+
+  await otherSection.getByLabel('Other parameter 2 description').fill('Raw query payload')
+  await otherSection.getByLabel('Other parameter 2 description').blur()
+  await otherSection
+    .getByRole('button', { name: 'Remove referenced parameter #/components/parameters/SharedPage' })
+    .click()
+
+  await expect(otherSection).toContainText('Other parameters (1)')
+
+  const persisted = await page.evaluate(() => window.localStorage.getItem('akyuu:draft'))
+  const doc = JSON.parse(persisted!) as {
+    paths: Record<
+      string,
+      { get?: { parameters?: Array<{ name?: string; in?: string; description?: string }> } }
+    >
+  }
+  expect(doc.paths['/search']?.get?.parameters).toEqual([
+    { name: 'q', in: 'query', schema: { type: 'string' } },
+    {
+      name: 'raw',
+      in: 'querystring',
+      description: 'Raw query payload',
+      schema: { type: 'string' },
+    },
+  ])
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
