@@ -196,10 +196,11 @@ export function App() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-4 py-2.5">
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                     <CommitInput
+                      key={selectedPath}
                       value={selectedPath}
                       ariaLabel="Active path"
                       placeholder="/users/{id}"
-                      className="w-60 sm:w-72"
+                      className="w-64 sm:w-80"
                       inputClassName="h-8 font-mono text-sm font-semibold"
                       onCommit={(next) => renamePath(selectedPath, next)}
                     />

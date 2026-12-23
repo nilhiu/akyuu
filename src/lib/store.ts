@@ -6,6 +6,7 @@ import { immer } from 'zustand/middleware/immer'
 import {
   DEFAULT_MEDIA_TYPE,
   createStarterDocument,
+  extractPathParameterNames,
   getPathMethods,
   getSchemaAtOwner,
   isPlainRecord,
@@ -16,10 +17,13 @@ import {
   renameObjectKey,
   rewriteSchemaRefs,
   schemaRef,
+  syncPathItemParameters,
   type FieldType,
   type HttpMethod,
   type OpenApiDocument,
+  type OperationParameterLocation,
   type ParameterLocation,
+  type PathItemObject,
   type SchemaObject,
   type SchemaOwner,
 } from './openapi'
@@ -71,6 +75,11 @@ export interface DraftStoreState {
   addPath: (desiredPath?: string) => string
   renamePath: (oldPath: string, nextPath: string) => RenameResult
   updatePathMeta: (path: string, patch: { summary?: string; description?: string }) => void
+  updatePathParameter: (
+    path: string,
+    name: string,
+    patch: { description?: string; schemaType?: FieldType },
+  ) => void
   deletePath: (path: string) => void
 
   // Operations (Methods)
@@ -83,7 +92,7 @@ export interface DraftStoreState {
   ) => void
 
   // Request parameters
-  addParameter: (path: string, method: HttpMethod, location: ParameterLocation) => void
+  addParameter: (path: string, method: HttpMethod, location: OperationParameterLocation) => void
   updateParameter: (
     path: string,
     method: HttpMethod,
@@ -200,10 +209,30 @@ function initialSelection(doc: OpenApiDocument): {
   return { selectedPath: firstPath, selectedMethod: firstMethod }
 }
 
-function reconcileSelection(state: DraftStoreState) {
+function findRestoredKey(
+  prevKeys: string[],
+  nextKeys: string[],
+  prevSelected: string | null,
+): string | null {
+  if (!prevSelected) return null
+  const prevSet = new Set(prevKeys)
+  const prevIndex = prevKeys.indexOf(prevSelected)
+  if (prevIndex >= 0 && prevIndex < nextKeys.length && !prevSet.has(nextKeys[prevIndex])) {
+    return nextKeys[prevIndex]
+  }
+  return nextKeys.find((key) => !prevSet.has(key)) ?? null
+}
+
+function reconcileSelection(
+  state: DraftStoreState,
+  history?: { prevPaths: string[]; prevTemplates: string[] },
+) {
   const pathKeys = Object.keys(state.doc.paths)
   if (!state.selectedPath || !state.doc.paths[state.selectedPath]) {
-    state.selectedPath = pathKeys[0] ?? null
+    state.selectedPath =
+      (history && findRestoredKey(history.prevPaths, pathKeys, state.selectedPath)) ??
+      pathKeys[0] ??
+      null
   }
   const activePathItem = state.selectedPath ? state.doc.paths[state.selectedPath] : undefined
   if (!activePathItem) {
@@ -215,9 +244,17 @@ function reconcileSelection(state: DraftStoreState) {
     }
   }
   if (state.selectedTemplate && !state.doc.components?.schemas?.[state.selectedTemplate]) {
-    state.selectedTemplate = null
-    if (state.activeView === 'template') {
-      state.activeView = 'path'
+    const templateKeys = Object.keys(state.doc.components?.schemas ?? {})
+    const restored = history
+      ? findRestoredKey(history.prevTemplates, templateKeys, state.selectedTemplate)
+      : null
+    if (restored) {
+      state.selectedTemplate = restored
+    } else {
+      state.selectedTemplate = null
+      if (state.activeView === 'template') {
+        state.activeView = 'path'
+      }
     }
   }
 }
@@ -462,17 +499,27 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
 
           undo: () => {
             flushTypingBatch()
+            const prevDoc = get().doc
+            const history = {
+              prevPaths: Object.keys(prevDoc.paths),
+              prevTemplates: Object.keys(prevDoc.components?.schemas ?? {}),
+            }
             storeRef?.temporal.getState().undo()
             set((state) => {
-              reconcileSelection(state)
+              reconcileSelection(state, history)
             })
           },
 
           redo: () => {
             flushTypingBatch()
+            const prevDoc = get().doc
+            const history = {
+              prevPaths: Object.keys(prevDoc.paths),
+              prevTemplates: Object.keys(prevDoc.components?.schemas ?? {}),
+            }
             storeRef?.temporal.getState().redo()
             set((state) => {
-              reconcileSelection(state)
+              reconcileSelection(state, history)
             })
           },
 
@@ -537,7 +584,9 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
                 trimmed && trimmed.length > 0
                   ? nextUniquePath(state.doc.paths, trimmed)
                   : nextUniquePath(state.doc.paths)
-              state.doc.paths[created] = {}
+              const pathItem: PathItemObject = {}
+              syncPathItemParameters(pathItem, created)
+              state.doc.paths[created] = pathItem
               state.activeView = 'path'
               state.selectedPath = created
               state.selectedMethod = null
@@ -556,6 +605,10 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
             }
             mutateDoc((state) => {
               state.doc.paths = renameObjectKey(state.doc.paths, oldPath, trimmed)
+              const pathItem = state.doc.paths[trimmed]
+              if (pathItem) {
+                syncPathItemParameters(pathItem, trimmed)
+              }
               if (state.selectedPath === oldPath) {
                 state.selectedPath = trimmed
               }
@@ -569,6 +622,40 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
               if (!pathItem) return
               setOptionalString(pathItem, 'summary', patch.summary)
               setOptionalString(pathItem, 'description', patch.description)
+            })
+          },
+
+          updatePathParameter: (path, name, patch) => {
+            const isTextOnly = patch.schemaType === undefined
+            const run = isTextOnly ? mutateDocBatched : mutateDoc
+            run((state) => {
+              const pathItem = state.doc.paths[path]
+              if (!pathItem) return
+              if (!extractPathParameterNames(path).includes(name)) return
+
+              const findParam = () =>
+                pathItem.parameters?.find(
+                  (entry) =>
+                    isPlainRecord(entry) &&
+                    !entry.$ref &&
+                    entry.in === 'path' &&
+                    entry.name === name,
+                )
+
+              let param = findParam()
+              if (!param) {
+                syncPathItemParameters(pathItem, path)
+                param = findParam()
+              }
+              if (!param) return
+
+              param.required = true
+              setOptionalString(param, 'description', patch.description)
+              if (patch.schemaType !== undefined) {
+                param.schema ??= {}
+                delete param.schema.$ref
+                param.schema.type = patch.schemaType
+              }
             })
           },
 
@@ -623,13 +710,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
               op.parameters ??= []
               const existingNames = new Set(op.parameters.map((param) => param.name))
               const base =
-                location === 'header'
-                  ? 'X-Header'
-                  : location === 'path'
-                    ? 'id'
-                    : location === 'cookie'
-                      ? 'session'
-                      : 'param'
+                location === 'header' ? 'X-Header' : location === 'cookie' ? 'session' : 'param'
               let candidate = base
               let index = 2
               while (existingNames.has(candidate)) {
@@ -639,7 +720,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
               op.parameters.push({
                 name: candidate,
                 in: location,
-                required: location === 'path',
+                required: false,
                 schema: { type: 'string' },
               })
             })
