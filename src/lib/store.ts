@@ -28,6 +28,10 @@ import {
   type SchemaOwner,
 } from './openapi'
 import {
+  getGroupPaths,
+  planGroupPrefixRename,
+} from './pathGroups'
+import {
   parseSchemaYaml,
   preserveSchemaMetadata,
   suggestRefFieldName,
@@ -74,6 +78,7 @@ export interface DraftStoreState {
   // Paths
   addPath: (desiredPath?: string) => string
   renamePath: (oldPath: string, nextPath: string) => RenameResult
+  renamePathGroup: (oldPrefix: string, nextPrefix: string) => RenameResult
   updatePathMeta: (path: string, patch: { summary?: string; description?: string }) => void
   updatePathParameter: (
     path: string,
@@ -81,6 +86,7 @@ export interface DraftStoreState {
     patch: { description?: string; schemaType?: FieldType },
   ) => void
   deletePath: (path: string) => void
+  deletePathGroup: (prefix: string) => void
 
   // Operations (Methods)
   addMethod: (path: string, method: HttpMethod) => void
@@ -616,6 +622,30 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
             return { ok: true }
           },
 
+          renamePathGroup: (oldPrefix, nextPrefix) => {
+            const plan = planGroupPrefixRename(get().doc.paths, oldPrefix, nextPrefix)
+            if (!plan.ok) return { ok: false, reason: plan.reason }
+            if (!plan.changed) return { ok: true }
+            mutateDoc((state) => {
+              const nextPaths: Record<string, PathItemObject> = {}
+              for (const [key, value] of Object.entries(state.doc.paths)) {
+                const targetKey = plan.renames.get(key) ?? key
+                nextPaths[targetKey] = value
+              }
+              state.doc.paths = nextPaths
+              for (const targetKey of plan.renames.values()) {
+                const pathItem = state.doc.paths[targetKey]
+                if (pathItem) {
+                  syncPathItemParameters(pathItem, targetKey)
+                }
+              }
+              if (state.selectedPath && plan.renames.has(state.selectedPath)) {
+                state.selectedPath = plan.renames.get(state.selectedPath)!
+              }
+            })
+            return { ok: true }
+          },
+
           updatePathMeta: (path, patch) => {
             mutateDocBatched((state) => {
               const pathItem = state.doc.paths[path]
@@ -663,6 +693,17 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
             mutateDoc((state) => {
               if (!state.doc.paths[path]) return
               delete state.doc.paths[path]
+              reconcileSelection(state)
+            })
+          },
+
+          deletePathGroup: (prefix) => {
+            const targets = getGroupPaths(Object.keys(get().doc.paths), prefix)
+            if (targets.length === 0) return
+            mutateDoc((state) => {
+              for (const path of targets) {
+                delete state.doc.paths[path]
+              }
               reconcileSelection(state)
             })
           },
