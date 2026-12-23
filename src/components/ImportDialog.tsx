@@ -9,7 +9,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { cn } from 'cn'
-import { AlertTriangle, FileText, Info, Upload, X } from 'lucide-react'
+import { AlertTriangle, Download, FileText, Info, Upload, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -373,7 +373,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               disabled={!canImport}
               onClick={handleImport}
             >
-              <Upload className="size-3.5" />
+              <Download className="size-3.5" />
               Import
             </Button>
           </div>
