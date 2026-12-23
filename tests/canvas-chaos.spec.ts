@@ -687,3 +687,168 @@ test('surfaces imported $ref and non-standard operation parameters safely withou
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
+
+test('auto-groups nested API paths in the sidebar with collapse, add-in-group, bulk rename, bulk delete, undo, reload, and chaos inputs', async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+
+  await page.addInitScript(() => {
+    // Seed only once so page.reload() observes persisted edits instead of resetting
+    if (window.localStorage.getItem('akyuu:draft') !== null) return
+    window.localStorage.setItem(
+      'akyuu:draft',
+      JSON.stringify({
+        openapi: '3.1.0',
+        info: { title: 'Versioned API', version: '1.0.0' },
+        paths: {
+          '/api/v1/users': {
+            get: { responses: { '200': { description: 'OK' } } },
+            post: { responses: { '201': { description: 'Created' } } },
+          },
+          '/api/v1/users/{id}': {
+            parameters: [
+              { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            ],
+            get: { responses: { '200': { description: 'OK' } } },
+            delete: { responses: { '204': { description: 'No Content' } } },
+          },
+          '/api/v1/posts': {
+            get: { responses: { '200': { description: 'OK' } } },
+          },
+          '/api/v1/posts/{id}': {
+            parameters: [
+              { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            ],
+            get: { responses: { '200': { description: 'OK' } } },
+          },
+          '/api/v2/users': {
+            get: { responses: { '200': { description: 'OK' } } },
+          },
+          '/api/v2/posts': {
+            get: { responses: { '200': { description: 'OK' } } },
+          },
+          '/hello': {
+            get: { responses: { '200': { description: 'OK' } } },
+          },
+        },
+        components: { schemas: {} },
+      }),
+    )
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  const pathsSection = page.getByRole('region', { name: 'Paths' })
+  const apiGroup = pathsSection.getByRole('group', { name: 'Group /api', exact: true })
+  const v1Group = apiGroup.getByRole('group', { name: 'Group /api/v1', exact: true })
+  const v1UsersGroup = v1Group.getByRole('group', { name: 'Group /api/v1/users', exact: true })
+  const v1PostsGroup = v1Group.getByRole('group', { name: 'Group /api/v1/posts', exact: true })
+  const v2Group = apiGroup.getByRole('group', { name: 'Group /api/v2', exact: true })
+
+  // Observe nested groups, counts, relative labels, tooltips, and full path in editor header
+  await expect(pathsSection).toContainText(/Paths\s*\(7\)/)
+  await expect(apiGroup).toBeVisible()
+  await expect(v1UsersGroup).toBeVisible()
+  await expect(v1PostsGroup).toBeVisible()
+  await expect(v2Group).toBeVisible()
+  await expect(pathsSection.getByRole('button', { name: /^\/hello\b/ })).toBeVisible()
+
+  const userByIdBtn = v1UsersGroup.getByRole('button', { name: /^\/\{id\}(\s|$)/ })
+  await expect(userByIdBtn).toHaveAttribute('title', '/api/v1/users/{id}')
+  await userByIdBtn.click()
+  await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v1/users/{id}')
+
+  // Collapse and expand a group containing the currently active path
+  const toggleV1 = v1Group.getByRole('button', { name: 'Toggle group /api/v1', exact: true })
+  await expect(toggleV1).toHaveAttribute('aria-expanded', 'true')
+  await toggleV1.click()
+  await expect(toggleV1).toHaveAttribute('aria-expanded', 'false')
+  await expect(v1UsersGroup).toBeHidden()
+  await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v1/users/{id}')
+  await toggleV1.click()
+  await expect(v1UsersGroup).toBeVisible()
+
+  // Collapse /api/v2, then click Add inside /api/v2 -> auto-expands and creates /api/v2/new-path
+  const toggleV2 = v2Group.getByRole('button', { name: 'Toggle group /api/v2', exact: true })
+  await toggleV2.click()
+  await expect(toggleV2).toHaveAttribute('aria-expanded', 'false')
+  await v2Group.getByRole('button', { name: 'Add path to group /api/v2', exact: true }).click()
+  await expect(toggleV2).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v2/new-path')
+  await expect(v2Group.getByRole('button', { name: /^\/new-path\b/ })).toBeVisible()
+
+  // Inline rename collision is rejected calmly; cancel exits without corrupting state
+  await v2Group.getByRole('button', { name: 'Rename group /api/v2', exact: true }).click()
+  const renameInput = v2Group.getByLabel('Rename group /api/v2 prefix', { exact: true })
+  await expect(renameInput).toHaveValue('/api/v2')
+  await renameInput.fill('/api/v1')
+  await renameInput.press('Enter')
+  await expect(v2Group.getByRole('alert')).toHaveText('Already exists')
+  await v2Group.getByRole('button', { name: 'Cancel renaming group /api/v2', exact: true }).click()
+  await expect(renameInput).toHaveCount(0)
+  await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v2/new-path')
+
+  // Valid bulk rename /api/v2 -> /api/v3 updates sidebar, active path, and pure OpenAPI storage
+  await v2Group.getByRole('button', { name: 'Rename group /api/v2', exact: true }).click()
+  const renameInput2 = v2Group.getByLabel('Rename group /api/v2 prefix', { exact: true })
+  await renameInput2.fill('/api/v3')
+  await renameInput2.press('Enter')
+
+  const v3Group = apiGroup.getByRole('group', { name: 'Group /api/v3', exact: true })
+  await expect(v3Group).toBeVisible()
+  await expect(v2Group).toHaveCount(0)
+  await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v3/new-path')
+
+  const persistedRaw = await page.evaluate(() => window.localStorage.getItem('akyuu:draft'))
+  const persistedDoc = JSON.parse(persistedRaw!) as Record<string, unknown> & {
+    paths: Record<string, unknown>
+  }
+  expect(Object.keys(persistedDoc).sort()).toEqual(['components', 'info', 'openapi', 'paths'])
+  expect(Object.keys(persistedDoc.paths)).toContain('/api/v3/users')
+  expect(Object.keys(persistedDoc.paths)).toContain('/api/v3/posts')
+  expect(Object.keys(persistedDoc.paths)).toContain('/api/v3/new-path')
+  expect(Object.keys(persistedDoc.paths)).not.toContain('/api/v2/users')
+
+  // Reload confirms persistence and clean re-derivation of nested groups
+  await page.reload()
+  const reloadedV3 = page
+    .getByRole('region', { name: 'Paths' })
+    .getByRole('group', { name: 'Group /api/v3', exact: true })
+  await expect(reloadedV3).toBeVisible()
+  await expect(reloadedV3.getByRole('button', { name: /^\/new-path\b/ })).toBeVisible()
+
+  // Delete entire /api/v3 group in one click, then restore it cleanly with Undo
+  await reloadedV3.getByRole('button', { name: 'Delete group /api/v3', exact: true }).click()
+  await expect(reloadedV3).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Paths' })).toContainText(/Paths\s*\(5\)/)
+
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(reloadedV3).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Paths' })).toContainText(/Paths\s*\(8\)/)
+
+  // Chaos: add non-canonical slash paths and observe clean grouping without masking raw keys
+  await page.getByRole('button', { name: 'Add path', exact: true }).click()
+  const activePathInput = page.getByLabel('Active path', { exact: true })
+  await activePathInput.fill('/weird//alpha')
+  await activePathInput.press('Enter')
+  await page.getByRole('button', { name: 'Add path', exact: true }).click()
+  await activePathInput.fill('weird/beta')
+  await activePathInput.press('Enter')
+
+  const weirdGroup = page
+    .getByRole('region', { name: 'Paths' })
+    .getByRole('group', { name: 'Group /weird', exact: true })
+  await expect(weirdGroup).toBeVisible()
+  await expect(weirdGroup.getByRole('button', { name: /^\/weird\/\/alpha\b/ })).toBeVisible()
+  await expect(weirdGroup.getByRole('button', { name: /^weird\/beta\b/ })).toBeVisible()
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
