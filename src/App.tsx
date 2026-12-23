@@ -5,8 +5,9 @@ import {
   useDragDropManager,
   type DragDropEventHandlers,
 } from '@dnd-kit/react'
-import { Boxes, Plus, Redo2, Trash2, Undo2 } from 'lucide-react'
+import { Boxes, Download, Plus, Redo2, Trash2, Undo2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
+import { ExportDialog } from '@/components/ExportDialog'
 import { MethodColumn } from '@/components/MethodColumn'
 import { RecoveryBanner } from '@/components/RecoveryBanner'
 import { RequestColumn } from '@/components/RequestColumn'
@@ -17,6 +18,7 @@ import { isCanvasDropData, isTemplateDragData } from '@/components/dnd'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import type { ExportFormat } from '@/lib/exportSpec'
 import { useDraftStore, useDraftTemporal } from '@/lib/store'
 
 function DragSafetyBridge({ onForceCancel }: { onForceCancel: () => void }) {
@@ -59,9 +61,12 @@ export function App() {
   const canRedo = useDraftTemporal((s) => s.futureStates.length > 0)
 
   const [draggingTemplate, setDraggingTemplate] = useState<string | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('yaml')
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (exportOpen) return
       const target = event.target as HTMLElement | null
       const isEditable =
         target &&
@@ -84,7 +89,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [undo, redo])
+  }, [undo, redo, exportOpen])
 
   const handleDragStart: DragDropEventHandlers['onDragStart'] = (event) => {
     const data = event.operation.source?.data
@@ -172,6 +177,19 @@ export function App() {
             >
               <Redo2 className="size-3.5" />
               Redo
+            </Button>
+            <div className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onClick={() => {
+                flushTypingBatch()
+                setExportOpen(true)
+              }}
+            >
+              <Download className="size-3.5" />
+              Export
             </Button>
           </div>
         </header>
@@ -276,6 +294,14 @@ export function App() {
           )
         }}
       </DragOverlay>
+
+      {exportOpen && (
+        <ExportDialog
+          format={exportFormat}
+          onFormatChange={setExportFormat}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
     </DragDropProvider>
   )
 }
