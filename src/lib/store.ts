@@ -7,8 +7,10 @@ import {
   DEFAULT_MEDIA_TYPE,
   createStarterDocument,
   extractPathParameterNames,
+  getPathKeys,
   getPathMethods,
   getSchemaAtOwner,
+  getTemplateEntries,
   isPlainRecord,
   nextUniqueKey,
   nextUniquePath,
@@ -71,6 +73,7 @@ export interface DraftStoreState {
   selectMethod: (method: HttpMethod) => void
   selectTemplate: (name: string) => void
   resetCorruptStorage: () => void
+  importDocument: (nextDoc: OpenApiDocument) => void
 
   // API info
   setApiInfo: (patch: { title?: string; version?: string; description?: string }) => void
@@ -210,7 +213,7 @@ function initialSelection(doc: OpenApiDocument): {
   selectedPath: string | null
   selectedMethod: HttpMethod | null
 } {
-  const firstPath = Object.keys(doc.paths)[0] ?? null
+  const firstPath = getPathKeys(doc.paths)[0] ?? null
   const firstMethod = firstPath ? (getPathMethods(doc.paths[firstPath])[0] ?? null) : null
   return { selectedPath: firstPath, selectedMethod: firstMethod }
 }
@@ -233,15 +236,15 @@ function reconcileSelection(
   state: DraftStoreState,
   history?: { prevPaths: string[]; prevTemplates: string[] },
 ) {
-  const pathKeys = Object.keys(state.doc.paths)
-  if (!state.selectedPath || !state.doc.paths[state.selectedPath]) {
+  const pathKeys = getPathKeys(state.doc.paths)
+  if (!state.selectedPath || !pathKeys.includes(state.selectedPath)) {
     state.selectedPath =
       (history && findRestoredKey(history.prevPaths, pathKeys, state.selectedPath)) ??
       pathKeys[0] ??
       null
   }
   const activePathItem = state.selectedPath ? state.doc.paths[state.selectedPath] : undefined
-  if (!activePathItem) {
+  if (!isPlainRecord(activePathItem)) {
     state.selectedMethod = null
   } else {
     const methods = getPathMethods(activePathItem)
@@ -249,11 +252,13 @@ function reconcileSelection(
       state.selectedMethod = methods[0] ?? null
     }
   }
-  if (state.selectedTemplate && !state.doc.components?.schemas?.[state.selectedTemplate]) {
-    const templateKeys = Object.keys(state.doc.components?.schemas ?? {})
-    const restored = history
-      ? findRestoredKey(history.prevTemplates, templateKeys, state.selectedTemplate)
-      : null
+  const templateKeys = getTemplateEntries(state.doc).map(([name]) => name)
+  if (state.selectedTemplate && !templateKeys.includes(state.selectedTemplate)) {
+    const returnedToPaths = Boolean(history && history.prevPaths.length === 0 && pathKeys.length > 0)
+    const restored =
+      !returnedToPaths && history
+        ? findRestoredKey(history.prevTemplates, templateKeys, state.selectedTemplate)
+        : null
     if (restored) {
       state.selectedTemplate = restored
     } else {
@@ -507,8 +512,8 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
             flushTypingBatch()
             const prevDoc = get().doc
             const history = {
-              prevPaths: Object.keys(prevDoc.paths),
-              prevTemplates: Object.keys(prevDoc.components?.schemas ?? {}),
+              prevPaths: getPathKeys(prevDoc.paths),
+              prevTemplates: getTemplateEntries(prevDoc).map(([name]) => name),
             }
             storeRef?.temporal.getState().undo()
             set((state) => {
@@ -520,8 +525,8 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
             flushTypingBatch()
             const prevDoc = get().doc
             const history = {
-              prevPaths: Object.keys(prevDoc.paths),
-              prevTemplates: Object.keys(prevDoc.components?.schemas ?? {}),
+              prevPaths: getPathKeys(prevDoc.paths),
+              prevTemplates: getTemplateEntries(prevDoc).map(([name]) => name),
             }
             storeRef?.temporal.getState().redo()
             set((state) => {
@@ -531,7 +536,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
 
           selectPath: (path) => {
             set((state) => {
-              if (!state.doc.paths[path]) return
+              if (!isPlainRecord(state.doc.paths[path])) return
               state.activeView = 'path'
               state.selectedPath = path
               const methods = getPathMethods(state.doc.paths[path])
@@ -544,7 +549,8 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           selectMethod: (method) => {
             set((state) => {
               if (!state.selectedPath) return
-              if (!state.doc.paths[state.selectedPath]?.[method]) return
+              const pathItem = state.doc.paths[state.selectedPath]
+              if (!isPlainRecord(pathItem) || !isPlainRecord(pathItem[method])) return
               state.activeView = 'path'
               state.selectedMethod = method
             })
@@ -552,7 +558,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
 
           selectTemplate: (name) => {
             set((state) => {
-              if (!state.doc.components?.schemas?.[name]) return
+              if (!isPlainRecord(state.doc.components?.schemas?.[name])) return
               state.activeView = 'template'
               state.selectedTemplate = name
             })
@@ -572,6 +578,32 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
                 state.storageError = null
               })
             }
+          },
+
+          importDocument: (nextDoc) => {
+            mutateDoc((state) => {
+              state.doc = nextDoc
+              const firstPath = getPathKeys(nextDoc.paths)[0] ?? null
+              if (firstPath) {
+                state.activeView = 'path'
+                state.selectedPath = firstPath
+                state.selectedMethod = getPathMethods(nextDoc.paths[firstPath])[0] ?? null
+                state.selectedTemplate = null
+                return
+              }
+              const firstTemplate = getTemplateEntries(nextDoc)[0]?.[0] ?? null
+              if (firstTemplate) {
+                state.activeView = 'template'
+                state.selectedPath = null
+                state.selectedMethod = null
+                state.selectedTemplate = firstTemplate
+                return
+              }
+              state.activeView = 'path'
+              state.selectedPath = null
+              state.selectedMethod = null
+              state.selectedTemplate = null
+            })
           },
 
           setApiInfo: (patch) => {

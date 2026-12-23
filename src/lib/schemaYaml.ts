@@ -357,6 +357,7 @@ export function parseSchemaYaml(
 }
 
 function resolveDisplayType(schema: SchemaObject): string | undefined {
+  if (!isPlainRecord(schema)) return undefined
   if (typeof schema.type === 'string') return schema.type
   if (Array.isArray(schema.type)) {
     const nonNull = schema.type.find((entry) => entry !== 'null')
@@ -373,6 +374,9 @@ function buildYamlValue(
   example: unknown,
   ancestors: Set<SchemaObject>,
 ): unknown {
+  if (!isPlainRecord(schema)) {
+    return example !== undefined ? example : ''
+  }
   if (ancestors.has(schema)) {
     return {}
   }
@@ -388,25 +392,27 @@ function buildYamlValue(
     if (kind === 'object') {
       const result: Record<string, unknown> = {}
       const exampleObj = isPlainRecord(example) ? example : undefined
-      for (const [propName, propSchema] of Object.entries(schema.properties ?? {})) {
+      const props = isPlainRecord(schema.properties) ? Object.entries(schema.properties) : []
+      for (const [propName, propSchema] of props) {
         result[propName] = buildYamlValue(propSchema, exampleObj?.[propName], ancestors)
       }
       return result
     }
 
     if (kind === 'array') {
-      if (schema.items && typeof schema.items.$ref === 'string') {
-        return [buildYamlValue(schema.items, undefined, ancestors)]
+      const itemSchema = isPlainRecord(schema.items) ? schema.items : undefined
+      if (itemSchema && typeof itemSchema.$ref === 'string') {
+        return [buildYamlValue(itemSchema, undefined, ancestors)]
       }
       if (Array.isArray(example)) {
         if (example.length === 0) return []
-        if (schema.items && Object.keys(schema.items).length > 0) {
-          return example.map((item) => buildYamlValue(schema.items!, item, ancestors))
+        if (itemSchema && Object.keys(itemSchema).length > 0) {
+          return example.map((item) => buildYamlValue(itemSchema, item, ancestors))
         }
         return example
       }
-      if (schema.items && Object.keys(schema.items).length > 0) {
-        return [buildYamlValue(schema.items, undefined, ancestors)]
+      if (itemSchema && Object.keys(itemSchema).length > 0) {
+        return [buildYamlValue(itemSchema, undefined, ancestors)]
       }
       return []
     }
@@ -437,12 +443,13 @@ export function schemaToExampleYaml(
   schema: SchemaObject | undefined,
   example?: unknown,
 ): string {
-  if (!schema) return ''
+  if (!isPlainRecord(schema)) return ''
 
+  const propertyCount = isPlainRecord(schema.properties) ? Object.keys(schema.properties).length : 0
   const isEmptyDefaultObject =
     !schema.$ref &&
     resolveDisplayType(schema) === 'object' &&
-    Object.keys(schema.properties ?? {}).length === 0 &&
+    propertyCount === 0 &&
     example === undefined
 
   if (isEmptyDefaultObject) {
@@ -454,11 +461,11 @@ export function schemaToExampleYaml(
 }
 
 export function describeSchemaBrief(schema: SchemaObject | undefined): string {
-  if (!schema) return 'empty'
+  if (!isPlainRecord(schema)) return 'empty'
   if (schema.$ref) return '$ref'
   const kind = resolveDisplayType(schema)
   if (kind === 'object') {
-    const count = Object.keys(schema.properties ?? {}).length
+    const count = isPlainRecord(schema.properties) ? Object.keys(schema.properties).length : 0
     return `${count} ${count === 1 ? 'field' : 'fields'}`
   }
   return kind ?? 'schema'
