@@ -852,3 +852,81 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
+
+test('keeps Method, Request, and Responses column headers flush across empty and active method states', async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+
+  const measureHeaders = async () => {
+    const methodBox = await page
+      .getByRole('region', { name: 'Method column' })
+      .locator('header')
+      .first()
+      .boundingBox()
+    const requestBox = await page
+      .getByRole('region', { name: 'Request column' })
+      .locator('header')
+      .first()
+      .boundingBox()
+    const responsesBox = await page
+      .getByRole('region', { name: 'Responses column' })
+      .locator('header')
+      .first()
+      .boundingBox()
+
+    expect(methodBox).not.toBeNull()
+    expect(requestBox).not.toBeNull()
+    expect(responsesBox).not.toBeNull()
+    return { method: methodBox!, request: requestBox!, responses: responsesBox! }
+  }
+
+  const expectFlushHeaders = (boxes: {
+    method: { y: number; height: number }
+    request: { y: number; height: number }
+    responses: { y: number; height: number }
+  }) => {
+    expect(Math.abs(boxes.method.y - boxes.request.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(boxes.method.y - boxes.responses.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(boxes.method.height - boxes.request.height)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(boxes.method.height - boxes.responses.height)).toBeLessThanOrEqual(0.5)
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  // Add a fresh empty path (0 methods) and measure baseline header alignment
+  await page.getByRole('button', { name: 'Add path', exact: true }).click()
+  const emptyBoxes = await measureHeaders()
+  expectFlushHeaders(emptyBoxes)
+
+  // Add GET method (introduces MethodBadge in Request/Responses and + Add button in Responses)
+  await page.getByRole('button', { name: 'Add GET method' }).click()
+  const getBoxes = await measureHeaders()
+  expectFlushHeaders(getBoxes)
+  expect(Math.abs(getBoxes.method.height - emptyBoxes.method.height)).toBeLessThanOrEqual(0.5)
+
+  // Add OPTIONS method + another response and check alignment at narrow 3-column lg width (1024px)
+  await page.getByRole('button', { name: 'Add OPTIONS method' }).click()
+  await page.getByRole('region', { name: 'Responses column' }).getByRole('button', { name: 'Add response' }).click()
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const narrowBoxes = await measureHeaders()
+  expectFlushHeaders(narrowBoxes)
+  expect(Math.abs(narrowBoxes.method.height - emptyBoxes.method.height)).toBeLessThanOrEqual(0.5)
+
+  // Remove methods back to empty and confirm headers stay flush with zero height jump
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('button', { name: 'Remove OPTIONS method' }).click()
+  await page.getByRole('button', { name: 'Remove GET method' }).click()
+  const returnedEmptyBoxes = await measureHeaders()
+  expectFlushHeaders(returnedEmptyBoxes)
+  expect(Math.abs(returnedEmptyBoxes.method.height - emptyBoxes.method.height)).toBeLessThanOrEqual(0.5)
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})

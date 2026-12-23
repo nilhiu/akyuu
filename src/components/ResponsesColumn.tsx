@@ -240,7 +240,7 @@ export function ResponsesColumn({
   if (!method || !op) {
     return (
       <section aria-label="Responses column" className="flex min-h-0 flex-col bg-background">
-        <header className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-2">
+        <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
           <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Responses
           </h2>
@@ -257,7 +257,7 @@ export function ResponsesColumn({
 
   return (
     <section aria-label="Responses column" className="flex min-h-0 flex-col bg-background">
-      <header className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-2">
+      <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
         <div className="flex items-center gap-2">
           <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Responses
