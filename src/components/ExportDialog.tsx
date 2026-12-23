@@ -162,9 +162,9 @@ export function ExportDialog({
                   aria-pressed={active}
                   onClick={() => handleFormatChange(option)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium uppercase transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                    'rounded-md px-2.5 py-1 text-xs font-medium uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
                     active
-                      ? 'bg-background text-foreground shadow-xs'
+                      ? 'bg-background text-foreground shadow-xs ring-1 ring-border'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -218,7 +218,7 @@ export function ExportDialog({
               wrap="off"
               aria-label="Exported OpenAPI specification"
               value={outcome.spec.content}
-              className="h-[52vh] min-h-56 w-full flex-1 resize-none overflow-auto rounded-lg border border-border bg-muted/25 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+              className="h-[52vh] min-h-64 w-full resize-none overflow-auto rounded-lg border border-border bg-muted/25 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
             />
           ) : (
             <div
