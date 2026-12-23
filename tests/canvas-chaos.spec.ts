@@ -60,6 +60,9 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   // Column 2: Path parameter stays synced (no manual + path button); add header parameter + nested YAML request body
   await expect(requestCol.getByRole('button', { name: 'Add path parameter' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Add header parameter' }).click()
+  await expect(requestCol).toContainText('Path parameters')
+  await expect(requestCol).toContainText('Operation parameters')
+  await expect(requestCol).toContainText('Specific to POST')
   await page.getByLabel('Parameter 1 name').fill('X-Trace-Id')
   await page.getByLabel('Parameter 1 name').blur()
 

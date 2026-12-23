@@ -187,10 +187,18 @@ export function RequestColumn({
               add query, header, or cookie parameters.
             </p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <PathParametersList path={path} parameters={pathParameters} />
               {parameters.length > 0 && (
-                <div className="space-y-1.5">
+                <div className="space-y-1.5" aria-label="Operation parameters">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Operation parameters
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      Specific to {method.toUpperCase()}
+                    </span>
+                  </div>
                   {parameters.map((param, idx) => {
                     const locationOptions = (
                       OPERATION_PARAMETER_LOCATIONS as readonly string[]
