@@ -32,6 +32,7 @@ While a user drags blocks together:
 Users may import or paste specs containing vendor extensions (`x-*`) or OpenAPI fields outside Akyuu's visual block palette.
 
 - Do not silently delete unknown sibling keys on round-trip edits unless the user explicitly removes the enclosing object.
+- When rendering preserved local component `$ref`s (`#/components/responses/...`, `#/components/requestBodies/...`), resolve targets read-only with JSON Pointer unescaping (`~1`/`~0`) and a cycle guard (`Set`) so users see the component name, description, and linked schema preview instead of a truncated raw pointer, while still exporting the original `$ref` verbatim.
 
 ## 4. Resist Spec Completionism (Axiom 1)
 

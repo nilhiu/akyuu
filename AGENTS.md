@@ -73,5 +73,6 @@ Portable playbooks live in `.agents/skills/` following the open `SKILL.md` stand
 | :--- | :--- | :--- |
 | `architect-sync` | Hitting an undecided design fork, proposing options, adding dependencies, or recording ratified architecture | `.agents/skills/architect-sync/SKILL.md` |
 | `static-web-craft` | Implementing static web UI, drag-and-drop lifecycles, client-side storage, or asset packaging | `.agents/skills/static-web-craft/SKILL.md` |
+| `expressive-ui` | Designing, styling, or modifying visual components, M3 Expressive shapes/tokens, popovers, or animations | `.agents/skills/expressive-ui/SKILL.md` |
 | `openapi-domain` | Modeling, importing, mutating, validating, or exporting OpenAPI specs (JSON/YAML) | `.agents/skills/openapi-domain/SKILL.md` |
 | `observational-testing` | Writing, running, or reviewing tests, smoke probes, and chaos checks | `.agents/skills/observational-testing/SKILL.md` |
