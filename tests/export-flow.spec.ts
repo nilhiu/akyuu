@@ -55,6 +55,13 @@ test('exports authored OpenAPI 3.1 draft as YAML and JSON via preview, copy, and
   await page.getByLabel('Operation summary').fill('Create user')
   await page.getByLabel('Operation summary').blur()
 
+  await requestCol
+    .getByRole('button', { name: 'Request body schema drop zone', exact: true })
+    .click()
+  await requestCol
+    .getByRole('menu', { name: 'Templates for Request body schema drop zone' })
+    .getByRole('menuitem', { name: 'Custom YAML / JSON body' })
+    .click()
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
   await reqYaml.fill('name: Ada\nage: 28')
   await reqYaml.blur()

@@ -1,5 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
+async function openCustomBody(container: Locator, dropZoneLabel: string) {
+  await container.getByRole('button', { name: dropZoneLabel, exact: true }).click()
+  await container
+    .getByRole('menu', { name: `Templates for ${dropZoneLabel}` })
+    .getByRole('menuitem', { name: 'Custom YAML / JSON body' })
+    .click()
+}
+
 async function pointerDragTo(page: Page, source: Locator, target: Locator) {
   await source.scrollIntoViewIfNeeded()
   await target.scrollIntoViewIfNeeded()
@@ -97,7 +105,11 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   await expect(queryParamsSection).toContainText('Query (1)')
   await expect(queryParamsSection.getByLabel('Query parameter 1 name')).toHaveValue('limit')
 
+  // Empty Request Body starts collapsed to the unified drop/click control until opened
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
+  await expect(reqYaml).toHaveCount(0)
+  await openCustomBody(requestCol, 'Request body schema drop zone')
+  await expect(reqYaml).toBeFocused()
   await reqYaml.fill(
     [
       'name: ""',
@@ -136,6 +148,8 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
 
   const res200 = responsesCol.getByRole('article', { name: 'Response 200' })
   const res200Yaml = res200.getByLabel('Response 200 YAML schema', { exact: true })
+  await expect(res200Yaml).toHaveCount(0)
+  await openCustomBody(res200, 'Response 200 body schema drop zone')
   await res200Yaml.fill('{"id": 1, "active": true}')
   await res200Yaml.blur()
 
@@ -358,10 +372,16 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
 
-  // 1. Author YAML using Tab / Shift+Tab / Escape directly inside the textarea
+  // 1. Open collapsed Request body via unified menu, confirm Hide works while empty, then author YAML
   const requestCol = page.getByRole('region', { name: 'Request column' })
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
-  await reqYaml.click()
+  await expect(reqYaml).toHaveCount(0)
+  await openCustomBody(requestCol, 'Request body schema drop zone')
+  await requestCol.getByRole('button', { name: 'Hide empty body editor' }).click()
+  await expect(reqYaml).toHaveCount(0)
+
+  await openCustomBody(requestCol, 'Request body schema drop zone')
+  await expect(reqYaml).toBeFocused()
   await page.keyboard.type('profile:')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Tab')
@@ -437,11 +457,27 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await reqYaml.blur()
   await expect(requestCol).not.toContainText('YAML parse error')
 
-  // 2. Create Account template, then return to starter /hello path canvas
+  // 2. Create a tall Account template (> 8 lines) to also verify expandable template preview
   await page.getByRole('button', { name: 'Add template' }).click()
   const tplNameInput = page.getByLabel('Template name', { exact: true })
   await tplNameInput.fill('Account')
   await tplNameInput.press('Enter')
+  const accountYaml = page.getByLabel('Template Account YAML schema', { exact: true })
+  await accountYaml.fill(
+    [
+      'id: 1',
+      'name: Ada',
+      'email: ada@example.com',
+      'role: admin',
+      'active: true',
+      'plan: pro',
+      'region: eu',
+      'locale: en',
+      'timezone: UTC',
+      'hiddenBottomField: revealed',
+    ].join('\n'),
+  )
+  await accountYaml.blur()
   await page.getByRole('button', { name: 'Back to /hello' }).click()
 
   const templateCard = page.getByRole('listitem', { name: 'Template Account', exact: true })
@@ -449,6 +485,7 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   const res200 = page
     .getByRole('region', { name: 'Responses column' })
     .getByRole('article', { name: 'Response 200' })
+  await openCustomBody(res200, 'Response 200 body schema drop zone')
   const res200YamlDrop = res200.getByLabel('Response 200 YAML drop zone', { exact: true })
 
   const srcBox = (await templateCard.boundingBox())!
@@ -487,9 +524,14 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await expect(templateCard).toBeVisible()
   await expect(requestCol).not.toContainText('$ref: #/components/schemas/Account')
 
-  // 6. Complete root drop AND nested YAML drop, then delete referenced template and verify Undo recovery
+  // 6. Complete root drop AND nested YAML drop, verify 8-line expandable preview, then delete referenced template and verify Undo recovery
   await pointerDragTo(page, templateCard, reqDropZone)
   await expect(requestCol).toContainText('$ref: #/components/schemas/Account')
+  await expect(requestCol).not.toContainText('hiddenBottomField: revealed')
+  await requestCol.getByRole('button', { name: 'Show 2 more lines' }).click()
+  await expect(requestCol).toContainText('hiddenBottomField: revealed')
+  await requestCol.getByRole('button', { name: 'Show less' }).click()
+  await expect(requestCol).not.toContainText('hiddenBottomField: revealed')
 
   await pointerDragTo(page, templateCard, res200YamlDrop)
   await expect(
