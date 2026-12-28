@@ -192,7 +192,7 @@ export function App() {
                 setImportOpen(true)
               }}
             >
-              <Upload className="size-3.5" />
+              <Download className="size-3.5" />
               Import
             </Button>
             <Button
@@ -204,7 +204,7 @@ export function App() {
                 setExportOpen(true)
               }}
             >
-              <Download className="size-3.5" />
+              <Upload className="size-3.5" />
               Export
             </Button>
           </div>
