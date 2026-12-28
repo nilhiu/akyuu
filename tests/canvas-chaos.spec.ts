@@ -57,8 +57,8 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   await page.getByLabel('Operation summary').fill('Create user')
   await page.getByLabel('Operation summary').blur()
 
-  // Column 2: Path parameter stays synced (no manual + path button); add interleaved header, query,
-  // and cookie parameters across separate peer sections (no location dropdown)
+  // Column 2: Path parameter stays synced (no manual + path button); empty Query/Headers/Cookies
+  // sections stay collapsed until added via the slim Parameters bar
   await expect(requestCol.getByRole('button', { name: 'Add path parameter' })).toHaveCount(0)
   await expect(requestCol).not.toContainText('Operation parameters')
 
@@ -68,25 +68,25 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   const cookieParamsSection = requestCol.getByRole('region', { name: 'Cookie parameters' })
 
   await expect(pathParamsSection).toContainText('Path (1)')
-  await expect(queryParamsSection).toContainText('Query (0)')
-  await expect(headerParamsSection).toContainText('Headers (0)')
-  await expect(cookieParamsSection).toContainText('Cookies (0)')
+  await expect(queryParamsSection).toHaveCount(0)
+  await expect(headerParamsSection).toHaveCount(0)
+  await expect(cookieParamsSection).toHaveCount(0)
 
-  await headerParamsSection.getByRole('button', { name: 'Add header parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add header parameter' }).click()
   await headerParamsSection.getByLabel('Header parameter 1 name').fill('X-Trace-Id')
   await headerParamsSection.getByLabel('Header parameter 1 name').blur()
   // Only the type <select> exists per parameter card — no location dropdown
   await expect(headerParamsSection.locator('select')).toHaveCount(1)
 
-  await queryParamsSection.getByRole('button', { name: 'Add query parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add query parameter' }).click()
   await queryParamsSection.getByLabel('Query parameter 1 name').fill('dryRun')
   await queryParamsSection.getByLabel('Query parameter 1 name').blur()
 
-  await cookieParamsSection.getByRole('button', { name: 'Add cookie parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add cookie parameter' }).click()
   await cookieParamsSection.getByLabel('Cookie parameter 1 name').fill('sid')
   await cookieParamsSection.getByLabel('Cookie parameter 1 name').blur()
 
-  await queryParamsSection.getByRole('button', { name: 'Add query parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add query parameter' }).click()
   await queryParamsSection.getByLabel('Query parameter 2 name').fill('limit')
   await queryParamsSection.getByLabel('Query parameter 2 name').blur()
   await queryParamsSection.getByLabel('Query parameter 2 type').selectOption('integer')
@@ -112,14 +112,22 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   )
   await reqYaml.blur()
 
-  // Check generated OpenAPI schema preview reflects inferred types
-  await requestCol.getByText('Preview OpenAPI schema').click()
+  // Check generated OpenAPI schema preview icon toggle reflects inferred types
+  await requestCol.getByRole('button', { name: 'Preview OpenAPI schema' }).click()
   await expect(requestCol).toContainText('"type": "integer"')
   await expect(requestCol).toContainText('"type": "number"')
 
-  // Column 3: Add 201 response with a header, and paste raw JSON into Response 200
+  // Check YAML shortcuts "?" tooltip opens and dismisses cleanly on Escape
+  await requestCol.getByRole('button', { name: 'YAML editor shortcuts' }).click()
+  const shortcutsTip = requestCol.getByRole('tooltip')
+  await expect(shortcutsTip).toContainText('Tab')
+  await expect(shortcutsTip).toContainText('$ref: TemplateName')
+  await page.keyboard.press('Escape')
+  await expect(shortcutsTip).toBeHidden()
+
+  // Column 3: Add next response (201) via header Add with a header, and paste raw JSON into Response 200
   const responsesCol = page.getByRole('region', { name: 'Responses column' })
-  await responsesCol.getByRole('button', { name: 'Add 201 response' }).click()
+  await responsesCol.getByRole('button', { name: 'Add response' }).click()
 
   const res201 = responsesCol.getByRole('article', { name: 'Response 201' })
   await res201.getByRole('button', { name: 'Add header to response 201' }).click()
@@ -518,17 +526,14 @@ test('syncs path parameters from path input across methods, renames, undo, and m
   const requestCol = page.getByRole('region', { name: 'Request column' })
   const methodCol = page.getByRole('region', { name: 'Method column' })
 
-  // Starter /hello path has no {param} segments, so Path section stays hidden while Query/Headers/Cookies show
+  // Starter /hello path has no {param} segments, so empty parameter sections stay hidden behind the slim bar
   await expect(requestCol.getByRole('region', { name: 'Path parameters' })).toHaveCount(0)
-  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toContainText(
-    'Query (0)',
-  )
-  await expect(requestCol.getByRole('region', { name: 'Header parameters' })).toContainText(
-    'Headers (0)',
-  )
-  await expect(requestCol.getByRole('region', { name: 'Cookie parameters' })).toContainText(
-    'Cookies (0)',
-  )
+  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('region', { name: 'Header parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('region', { name: 'Cookie parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('button', { name: 'Add query parameter' })).toBeVisible()
+  await expect(requestCol.getByRole('button', { name: 'Add header parameter' })).toBeVisible()
+  await expect(requestCol.getByRole('button', { name: 'Add cookie parameter' })).toBeVisible()
 
   // Create a path with two path parameters before adding any method
   await page.getByRole('button', { name: 'Add path', exact: true }).click()
@@ -600,9 +605,7 @@ test('syncs path parameters from path input across methods, renames, undo, and m
   await pathInput.fill('/api/v1/users/{}')
   await pathInput.press('Enter')
   await expect(requestCol.getByRole('region', { name: 'Path parameters' })).toHaveCount(0)
-  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toContainText(
-    'Query (0)',
-  )
+  await expect(requestCol.getByRole('button', { name: 'Add query parameter' })).toBeVisible()
 
   await pathInput.fill('/api/v1/users/{id}/friends/{id}')
   await pathInput.press('Enter')
