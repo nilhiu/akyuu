@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { cn } from 'cn'
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { HIGHLIGHT_TOKEN_CLASSES, tokenizeYamlLines } from '@/lib/yamlHighlight'
 
 const DEFAULT_MAX_LINES = 8
 
@@ -18,6 +19,13 @@ export function ExpandableYamlPreview({
   const [expanded, setExpanded] = useState(false)
 
   const trimmed = yaml.replace(/\n$/, '')
+  const lines = useMemo(() => (trimmed.length === 0 ? [] : trimmed.split('\n')), [trimmed])
+  const isOverflowing = lines.length > maxLines
+  const hiddenCount = lines.length - maxLines
+  const displayedText =
+    !isOverflowing || expanded ? trimmed : lines.slice(0, maxLines).join('\n')
+  const highlightedLines = useMemo(() => tokenizeYamlLines(displayedText), [displayedText])
+
   if (trimmed.length === 0) {
     return (
       <div className={cn('rounded-2xl border border-code-border bg-code-surface p-2.5', className)}>
@@ -26,16 +34,21 @@ export function ExpandableYamlPreview({
     )
   }
 
-  const lines = trimmed.split('\n')
-  const isOverflowing = lines.length > maxLines
-  const hiddenCount = lines.length - maxLines
-  const displayed = !isOverflowing || expanded ? trimmed : lines.slice(0, maxLines).join('\n')
-
   return (
     <div className={cn('rounded-2xl border border-code-border bg-code-surface p-2.5', className)}>
       <div className="relative">
         <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-foreground">
-          {displayed}
+          {highlightedLines.map((tokens, lineIdx) => (
+            <span key={lineIdx} className="block">
+              {tokens.length === 0
+                ? ' '
+                : tokens.map((token, tokenIdx) => (
+                    <span key={tokenIdx} className={HIGHLIGHT_TOKEN_CLASSES[token.kind]}>
+                      {token.text}
+                    </span>
+                  ))}
+            </span>
+          ))}
         </pre>
         {isOverflowing && !expanded && (
           <div

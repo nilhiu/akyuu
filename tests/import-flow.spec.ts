@@ -128,7 +128,7 @@ components:
 
   const responsesCol = page.getByRole('region', { name: 'Responses column' })
   await expect(responsesCol).toContainText('#/components/schemas/User')
-  await expect(responsesCol).toContainText('name: Ada')
+  await expect(responsesCol).toContainText('name: !opt Ada')
   const res404 = responsesCol.getByRole('article', { name: 'Response 404' })
   await expect(res404).toContainText('NotFound')
   await expect(res404).toContainText('Resource not found')
@@ -140,7 +140,7 @@ components:
   await expect(requestCol).toContainText('UpdateUser')
   await expect(requestCol).toContainText('$ref: #/components/requestBodies/UpdateUser')
   await expect(requestCol).toContainText('User')
-  await expect(requestCol).toContainText('name: Ada')
+  await expect(requestCol).toContainText('name: !opt Ada')
   await requestCol.getByRole('button', { name: 'Edit' }).click()
   await expect(page.getByRole('region', { name: 'Template editor for User' })).toBeVisible()
   await page.getByRole('button', { name: 'Back to /api/v1/users/{id}' }).click()
@@ -251,7 +251,7 @@ test('imports OpenAPI 3.0.3 via file picker, handles file drag-and-drop and canc
   await expect(page.getByLabel('API title')).toHaveValue('Legacy Petstore')
   await expect(
     page.getByRole('region', { name: 'Responses column' }).getByLabel('Response 200 YAML schema'),
-  ).toHaveValue('nickname: Mochi')
+  ).toHaveValue('nickname: !opt Mochi')
 
   // Verify 3.0.3 nullable field survives export verbatim
   await page.getByRole('button', { name: 'Export', exact: true }).click()
@@ -315,9 +315,9 @@ components:
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(dialog).toBeHidden()
 
-  // Templates-only spec opens directly in Template Editor
+  // Templates-only spec opens directly in Template Editor (optional imported fields render with !opt)
   await expect(page.getByLabel('Template editor for Address')).toBeVisible()
-  await expect(page.getByLabel('Template Address YAML schema')).toHaveValue('city: Kyoto')
+  await expect(page.getByLabel('Template Address YAML schema')).toHaveValue('city: !opt Kyoto')
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])

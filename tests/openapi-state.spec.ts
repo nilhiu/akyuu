@@ -144,6 +144,7 @@ test('assembles a valid plain OpenAPI 3.1 document from YAML/JSON bodies, paths,
   expect(postOp?.requestBody?.content?.['application/json']).toEqual({
     schema: {
       type: 'object',
+      required: ['title', 'pages', 'rating', 'tags', 'nested'],
       properties: {
         title: { type: 'string' },
         pages: { type: 'integer' },
@@ -151,9 +152,11 @@ test('assembles a valid plain OpenAPI 3.1 document from YAML/JSON bodies, paths,
         tags: { type: 'array', items: { type: 'string' } },
         nested: {
           type: 'object',
+          required: ['nest'],
           properties: {
             nest: {
               type: 'object',
+              required: ['int', 'st'],
               properties: {
                 int: { type: 'integer' },
                 st: { type: 'string' },
@@ -183,6 +186,7 @@ test('assembles a valid plain OpenAPI 3.1 document from YAML/JSON bodies, paths,
       'application/json': {
         schema: {
           type: 'object',
+          required: ['id', 'created'],
           properties: {
             id: { type: 'string' },
             created: { type: 'boolean' },
@@ -276,8 +280,8 @@ test('preserves unknown OpenAPI fields and x-* vendor extensions across YAML edi
   actions.updateOperationMeta('/v2/items', 'post', { summary: 'Updated' })
   actions.flushTypingBatch()
 
-  // Edit request body YAML first and verify field metadata + x-* survive
-  expect(actions.applySchemaYaml(reqOwner, 'name: api.example.com\nretries: 3\n').ok).toBe(true)
+  // Edit request body YAML first and verify field metadata + x-* survive (with !opt keeping retries optional)
+  expect(actions.applySchemaYaml(reqOwner, 'name: api.example.com\nretries: !opt 3\n').ok).toBe(true)
   actions.flushTypingBatch()
   const afterYamlSchema =
     store.getState().doc.paths['/v2/items']?.post?.requestBody?.content?.['application/json']
@@ -338,6 +342,7 @@ test('handles template $ref linking (root & nested YAML), JSON Pointer escaping,
 
   expect(store.getState().doc.components?.schemas?.[weirdName]).toEqual({
     type: 'object',
+    required: ['email', 'age'],
     properties: {
       email: { type: 'string' },
       age: { type: 'integer' },
@@ -382,6 +387,10 @@ test('handles template $ref linking (root & nested YAML), JSON Pointer escaping,
 
   const insertedKey = actions.insertSchemaRefField(resOwner, weirdName)
   expect(insertedKey).toBe('userProfile1')
+  expect(
+    store.getState().doc.paths['/accounts']?.post?.responses?.['200']?.content?.['application/json']
+      ?.schema?.required,
+  ).toContain('userProfile1')
 
   const usages = findSchemaRefUsages(store.getState().doc, weirdName)
   expect(usages.length).toBe(4)

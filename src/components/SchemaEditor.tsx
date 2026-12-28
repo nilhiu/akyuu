@@ -36,19 +36,37 @@ import {
   type SchemaOwner,
 } from '@/lib/openapi'
 import {
+  applyYamlEnterIndent,
   applyYamlTabIndent,
+  countSchemaFields,
   describeSchemaBrief,
   schemaToExampleYaml,
+  toggleYamlOptionalLines,
+  type YamlParseErrorLocation,
 } from '@/lib/schemaYaml'
 import { draftStore, useDraftStore } from '@/lib/store'
+import {
+  HIGHLIGHT_TOKEN_CLASSES,
+  tokenizeYamlLines,
+} from '@/lib/yamlHighlight'
 
 const YAML_PLACEHOLDER = `id: 1
 name: Ada
+nickname: !opt Akyuu
 active: true
-tags:
+tags: !opt
   - admin
 meta:
   score: 9.5`
+
+const PLACEHOLDER_LINE_COUNT = YAML_PLACEHOLDER.split('\n').length
+const EDITOR_LINE_HEIGHT_PX = 20 // matches leading-5
+const EDITOR_VERTICAL_PADDING_PX = 22 // py-2.5 (20px) + 2px inner breathing room
+
+interface YamlParseErrorState {
+  message: string
+  location?: YamlParseErrorLocation
+}
 
 function yamlInputLabel(owner: SchemaOwner): string {
   if (owner.kind === 'request') return 'Request body YAML schema'
@@ -125,7 +143,7 @@ export function SchemaEditor({
   const [localEdit, setLocalEdit] = useState<{
     ownerId: string
     text: string
-    error: string | null
+    error: YamlParseErrorState | null
     syncedSchema: SchemaObject | undefined
     syncedExample: unknown
   } | null>(null)
@@ -136,6 +154,7 @@ export function SchemaEditor({
   const pickerContainerRef = useRef<HTMLDivElement>(null)
   const pickerMenuRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const backdropRef = useRef<HTMLPreElement>(null)
 
   const isLocalCurrent =
     localEdit !== null &&
@@ -252,6 +271,30 @@ export function SchemaEditor({
     () => collectReferencedTemplates(doc, schema),
     [doc, schema],
   )
+  const fieldCounts = useMemo(() => countSchemaFields(schema), [schema])
+  const highlightedLines = useMemo(() => tokenizeYamlLines(displayText), [displayText])
+
+  const minRows = owner.kind === 'template' ? 8 : 5
+  const maxRows = owner.kind === 'template' ? 28 : 18
+  const lineCount = displayText.length === 0 ? PLACEHOLDER_LINE_COUNT : displayText.split('\n').length
+  const visibleRows =
+    displayText.length === 0
+      ? Math.min(maxRows, Math.max(minRows, PLACEHOLDER_LINE_COUNT))
+      : Math.min(maxRows, Math.max(minRows, lineCount + 1))
+  const editorHeightPx = visibleRows * EDITOR_LINE_HEIGHT_PX + EDITOR_VERTICAL_PADDING_PX
+  const errorLineNumber = parseError?.location?.line ?? null
+
+  const syncBackdropScroll = () => {
+    const textarea = textareaRef.current
+    const backdrop = backdropRef.current
+    if (!textarea || !backdrop) return
+    backdrop.scrollTop = textarea.scrollTop
+    backdrop.scrollLeft = textarea.scrollLeft
+  }
+
+  useEffect(() => {
+    syncBackdropScroll()
+  }, [displayText])
 
   const handleYamlChange = (nextText: string) => {
     const result = applySchemaYaml(owner, nextText)
@@ -259,15 +302,78 @@ export function SchemaEditor({
     setLocalEdit({
       ownerId,
       text: nextText,
-      error: result.ok ? null : result.error,
+      error: result.ok ? null : { message: result.error, location: result.location },
       syncedSchema: getSchemaAtOwner(latestDoc, owner),
       syncedExample: getExampleAtOwner(latestDoc, owner),
     })
   }
 
+  const applySelectionEdit = (
+    edit: { text: string; selectionStart: number; selectionEnd: number },
+    discrete = false,
+  ) => {
+    const textarea = textareaRef.current
+    if (edit.text !== displayText) {
+      if (discrete) {
+        flushTypingBatch()
+      }
+      flushSync(() => {
+        handleYamlChange(edit.text)
+      })
+      if (discrete) {
+        flushTypingBatch()
+      }
+    }
+    if (textarea) {
+      textarea.focus()
+      textarea.setSelectionRange(edit.selectionStart, edit.selectionEnd)
+      syncBackdropScroll()
+    }
+  }
+
+  const handleToggleOptional = (discrete = false) => {
+    const textarea = textareaRef.current
+    const start = textarea ? textarea.selectionStart : 0
+    const end = textarea ? textarea.selectionEnd : 0
+    const next = toggleYamlOptionalLines(displayText, start, end)
+    applySelectionEdit(next, discrete)
+  }
+
+  const jumpToParseError = () => {
+    const loc = parseError?.location
+    const textarea = textareaRef.current
+    if (!loc || !textarea) return
+    textarea.focus()
+    const start = Math.max(0, Math.min(loc.pos, displayText.length))
+    const end = Math.max(start, Math.min(loc.endPos, displayText.length))
+    textarea.setSelectionRange(start, end)
+    textarea.scrollTop = Math.max(0, (loc.line - 2) * EDITOR_LINE_HEIGHT_PX)
+    syncBackdropScroll()
+  }
+
   const handleYamlKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return
+
     if (e.key === 'Escape') {
       e.currentTarget.blur()
+      return
+    }
+
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'o') {
+      e.preventDefault()
+      handleToggleOptional(false)
+      return
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault()
+      const textarea = e.currentTarget
+      const next = applyYamlEnterIndent(
+        displayText,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+      )
+      applySelectionEdit(next)
       return
     }
 
@@ -280,12 +386,7 @@ export function SchemaEditor({
         textarea.selectionEnd,
         e.shiftKey,
       )
-      if (next.text !== displayText) {
-        flushSync(() => {
-          handleYamlChange(next.text)
-        })
-      }
-      textarea.setSelectionRange(next.selectionStart, next.selectionEnd)
+      applySelectionEdit(next)
     }
   }
 
@@ -557,12 +658,37 @@ export function SchemaEditor({
           )}
         >
           <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {isYamlDropTarget
-                ? 'Release to insert $ref field'
-                : 'Write YAML or paste JSON example'}
-            </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[11px] font-medium text-muted-foreground">
+                {isYamlDropTarget ? 'Release to insert $ref field' : 'YAML / JSON'}
+              </span>
+              {!isYamlDropTarget && fieldCounts && (
+                <span
+                  aria-label="Schema field summary"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-high/80 px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
+                >
+                  {fieldCounts.required > 0 && <span>{fieldCounts.required} req</span>}
+                  {fieldCounts.required > 0 && fieldCounts.optional > 0 && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  {fieldCounts.optional > 0 && (
+                    <span className="text-on-sleeve-container">{fieldCounts.optional} opt</span>
+                  )}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Toggle optional on current line"
+                title="Toggle !opt on current line (Alt+O)"
+                disabled={displayText.length === 0}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleToggleOptional(true)}
+                className="m3-morph-button inline-flex h-5 items-center justify-center rounded-full border border-sleeve/45 bg-sleeve-container/65 px-2 font-mono text-[10px] font-semibold text-on-sleeve-container outline-none hover:border-sleeve hover:bg-sleeve-container focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-45"
+              >
+                !opt
+              </button>
               {schemaJsonPreview && (
                 <button
                   type="button"
@@ -583,6 +709,31 @@ export function SchemaEditor({
               <HelpTooltip label="YAML editor shortcuts" align="right">
                 <ul className="space-y-1.5">
                   <li>
+                    Fields are <strong>required</strong> by default; add{' '}
+                    <code className="rounded bg-sleeve-container/80 px-1 py-0.5 font-mono text-[10px] text-on-sleeve-container">
+                      !opt
+                    </code>{' '}
+                    (or{' '}
+                    <code className="rounded bg-sleeve-container/80 px-1 py-0.5 font-mono text-[10px] text-on-sleeve-container">
+                      !optional
+                    </code>
+                    ) for optional fields
+                  </li>
+                  <li>
+                    <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">
+                      Alt+O
+                    </code>{' '}
+                    toggles{' '}
+                    <code className="rounded bg-sleeve-container/80 px-1 py-0.5 font-mono text-[10px] text-on-sleeve-container">
+                      !opt
+                    </code>{' '}
+                    on the active line(s)
+                  </li>
+                  <li>
+                    <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">
+                      Enter
+                    </code>{' '}
+                    auto-indents;{' '}
                     <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">
                       Tab
                     </code>{' '}
@@ -621,32 +772,89 @@ export function SchemaEditor({
             </div>
           </div>
 
-          {/* Clean unclipped reading-glasses editor surface */}
-          <textarea
-            ref={textareaRef}
-            aria-label={yamlInputLabel(owner)}
-            aria-invalid={parseError ? true : undefined}
-            value={displayText}
-            placeholder={YAML_PLACEHOLDER}
-            spellCheck={false}
-            rows={owner.kind === 'template' ? 12 : 8}
-            onChange={(e) => handleYamlChange(e.target.value)}
-            onKeyDown={handleYamlKeyDown}
-            onBlur={flushTypingBatch}
-            className="w-full resize-y rounded-[16px] border border-code-border bg-code-surface px-3 py-2.5 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
-          />
+          {/* Clean unclipped reading-glasses editor surface with zero-dep syntax backdrop */}
+          <div
+            style={{ height: `${editorHeightPx}px` }}
+            className={cn(
+              'relative min-h-[122px] w-full resize-y overflow-hidden rounded-[16px] border bg-code-surface focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/35',
+              parseError ? 'border-sleeve/80' : 'border-code-border',
+            )}
+          >
+            <pre
+              ref={backdropRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 m-0 overflow-hidden font-mono text-xs leading-5 whitespace-pre select-none [tab-size:2]"
+            >
+              <code className="block w-max min-w-full px-3 py-2.5 font-mono text-xs leading-5">
+                {displayText.length > 0 &&
+                  highlightedLines.map((tokens, lineIdx) => {
+                    const lineNumber = lineIdx + 1
+                    const isErrorLine = errorLineNumber === lineNumber
+                    return (
+                      <span
+                        key={lineIdx}
+                        className={cn(
+                          'block h-5 min-w-full',
+                          isErrorLine && 'rounded-[4px] bg-destructive-container/45',
+                        )}
+                      >
+                        {tokens.length === 0
+                          ? ' '
+                          : tokens.map((token, tokenIdx) => (
+                              <span
+                                key={tokenIdx}
+                                className={HIGHLIGHT_TOKEN_CLASSES[token.kind]}
+                              >
+                                {token.text}
+                              </span>
+                            ))}
+                      </span>
+                    )
+                  })}
+              </code>
+            </pre>
+
+            <textarea
+              ref={textareaRef}
+              aria-label={yamlInputLabel(owner)}
+              aria-invalid={parseError ? true : undefined}
+              value={displayText}
+              placeholder={YAML_PLACEHOLDER}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              wrap="off"
+              onChange={(e) => handleYamlChange(e.target.value)}
+              onKeyDown={handleYamlKeyDown}
+              onScroll={syncBackdropScroll}
+              onBlur={flushTypingBatch}
+              className="absolute inset-0 size-full resize-none overflow-auto bg-transparent px-3 py-2.5 font-mono text-xs leading-5 whitespace-pre text-transparent caret-foreground outline-none selection:bg-primary/25 selection:text-transparent placeholder:text-muted-foreground/60 [tab-size:2]"
+            />
+          </div>
 
           {parseError && (
             <div
               role="status"
-              className="mt-2 flex items-start gap-2 rounded-2xl border border-sleeve/50 bg-sleeve-container/75 px-2.5 py-2 text-[11px] text-on-sleeve-container"
+              className="mt-2 flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-sleeve/50 bg-sleeve-container/75 px-2.5 py-2 text-[11px] text-on-sleeve-container"
             >
-              <ShapeBadge shape="softBurst" tone="destructive" size="xs">
-                <AlertTriangle className="size-2.5" />
-              </ShapeBadge>
-              <span className="leading-snug">
-                YAML parse error (last valid schema kept): {parseError}
-              </span>
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <ShapeBadge shape="softBurst" tone="destructive" size="xs">
+                  <AlertTriangle className="size-2.5" />
+                </ShapeBadge>
+                <span className="leading-snug">
+                  YAML parse error (last valid schema kept): {parseError.message}
+                </span>
+              </div>
+              {parseError.location && (
+                <button
+                  type="button"
+                  aria-label={`Jump to YAML error at line ${parseError.location.line}, column ${parseError.location.col}`}
+                  onClick={jumpToParseError}
+                  className="m3-morph-button shrink-0 rounded-full border border-destructive/35 bg-surface-lowest/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-on-destructive-container hover:bg-destructive-container focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+                >
+                  Line {parseError.location.line}, Col {parseError.location.col}
+                </button>
+              )}
             </div>
           )}
 
