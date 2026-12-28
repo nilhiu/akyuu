@@ -1,6 +1,6 @@
 import { ArrowLeft, Boxes, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
-import { ObiScallopDivider, ShapeBadge } from '@/components/ExpressiveShape'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { SchemaEditor } from '@/components/SchemaEditor'
 import { Badge } from '@/components/ui/badge'
@@ -104,9 +104,7 @@ export function TemplateEditor({
             />
           </div>
 
-          <ObiScallopDivider />
-
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 border-t border-border/70 pt-4">
             <h2 className="font-expressive text-xs font-bold tracking-wide text-muted-foreground uppercase">
               Referenced by ({usages.length})
             </h2>

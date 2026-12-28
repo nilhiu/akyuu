@@ -138,37 +138,3 @@ export function ShapeBadge({
     </span>
   )
 }
-
-/**
- * Subtle scalloped wave echoing Akyuu's crimson, white-laced obi ribbon.
- */
-export function ObiScallopDivider({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn('flex items-center justify-center overflow-hidden px-3 py-1', className)}
-    >
-      <svg
-        viewBox="0 0 240 14"
-        preserveAspectRatio="none"
-        className="h-3 w-full text-destructive/45 dark:text-destructive/55"
-        fill="none"
-      >
-        <path
-          d="M2 7 Q 12 1, 22 7 T 42 7 T 62 7 T 82 7 T 102 7 T 122 7 T 142 7 T 162 7 T 182 7 T 202 7 T 222 7 T 238 7"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <path
-          d="M2 7 Q 12 13, 22 7 T 42 7 T 62 7 T 82 7 T 102 7 T 122 7 T 142 7 T 162 7 T 182 7 T 202 7 T 222 7 T 238 7"
-          stroke="currentColor"
-          strokeWidth="1.2"
-          strokeDasharray="3 4"
-          strokeLinecap="round"
-          opacity="0.65"
-        />
-      </svg>
-    </div>
-  )
-}

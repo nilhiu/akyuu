@@ -12,11 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import {
-  ObiScallopDivider,
-  ShapeBackdrop,
-  ShapeBadge,
-} from '@/components/ExpressiveShape'
+import { ShapeBackdrop, ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { TEMPLATE_DRAG_TYPE, type TemplateDragData } from '@/components/dnd'
 import { Button } from '@/components/ui/button'
@@ -524,7 +520,7 @@ export function Sidebar() {
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden md:overflow-y-auto">
         {/* Paths section */}
-        <section aria-label="Paths" className="p-3.5">
+        <section aria-label="Paths" className="border-b border-sidebar-border/80 p-3.5">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShapeBadge shape="clover4" tone="secondary" size="md" interactive>
@@ -577,10 +573,8 @@ export function Sidebar() {
         )}
       </section>
 
-      <ObiScallopDivider className="relative z-10 shrink-0" />
-
         {/* Schema Templates ($ref) section */}
-        <section aria-label="Templates" className="flex-1 p-3.5 pt-2">
+        <section aria-label="Templates" className="flex-1 p-3.5">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShapeBadge shape="flower" tone="tertiary" size="md" interactive>
