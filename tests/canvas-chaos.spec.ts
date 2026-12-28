@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 async function openCustomBody(container: Locator, dropZoneLabel: string) {
   await container.getByRole('button', { name: dropZoneLabel, exact: true }).click()
   await container
+    .page()
     .getByRole('menu', { name: `Templates for ${dropZoneLabel}` })
     .getByRole('menuitem', { name: 'Custom YAML / JSON body' })
     .click()

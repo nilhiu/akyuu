@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { useDroppable } from '@dnd-kit/react'
 import { cn } from 'cn'
 import {
@@ -62,6 +62,40 @@ function yamlDropLabel(owner: SchemaOwner): string {
   return `Template ${owner.name} YAML drop zone`
 }
 
+interface PickerMenuPosition {
+  left: number
+  width: number
+  top?: number
+  bottom?: number
+  maxHeight: number
+}
+
+function computePickerMenuPosition(anchor: HTMLElement): PickerMenuPosition {
+  const rect = anchor.getBoundingClientRect()
+  const gap = 6
+  const margin = 12
+  const spaceBelow = window.innerHeight - rect.bottom - gap - margin
+  const spaceAbove = rect.top - gap - margin
+  const openUpward = spaceBelow < 260 && spaceAbove > spaceBelow
+  const width = Math.min(rect.width, window.innerWidth - margin * 2)
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))
+
+  if (openUpward) {
+    return {
+      left,
+      width,
+      bottom: window.innerHeight - rect.top + gap,
+      maxHeight: Math.min(340, Math.max(140, spaceAbove)),
+    }
+  }
+  return {
+    left,
+    width,
+    top: rect.bottom + gap,
+    maxHeight: Math.min(340, Math.max(140, spaceBelow)),
+  }
+}
+
 export function SchemaEditor({
   owner,
   isDraggingTemplate,
@@ -96,9 +130,11 @@ export function SchemaEditor({
     syncedExample: unknown
   } | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerPosition, setPickerPosition] = useState<PickerMenuPosition | null>(null)
   const [customOpenOwnerId, setCustomOpenOwnerId] = useState<string | null>(null)
   const [showSchemaPreview, setShowSchemaPreview] = useState(false)
   const pickerContainerRef = useRef<HTMLDivElement>(null)
+  const pickerMenuRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const isLocalCurrent =
@@ -115,10 +151,21 @@ export function SchemaEditor({
   const isCustomEditorExpanded =
     !allowRootRef || hasStoredBody || hasLiveLocalEdit || customOpenOwnerId === ownerId
 
-  const isPickerOpen = pickerOpen && !isDraggingTemplate
+  const isPickerOpen = pickerOpen && !isDraggingTemplate && pickerPosition !== null
 
   useEffect(() => {
     if (!isPickerOpen) return
+
+    const syncPosition = () => {
+      const anchor = pickerContainerRef.current
+      if (!anchor) return
+      const rect = anchor.getBoundingClientRect()
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        setPickerOpen(false)
+        return
+      }
+      setPickerPosition(computePickerMenuPosition(anchor))
+    }
 
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -127,17 +174,42 @@ export function SchemaEditor({
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null
-      if (target && pickerContainerRef.current?.contains(target)) return
+      if (
+        target &&
+        (pickerContainerRef.current?.contains(target) || pickerMenuRef.current?.contains(target))
+      ) {
+        return
+      }
       setPickerOpen(false)
+    }
+    const onScroll = (event: Event) => {
+      const target = event.target as Node | null
+      if (target && pickerMenuRef.current?.contains(target)) return
+      syncPosition()
     }
 
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', syncPosition)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', syncPosition)
     }
   }, [isPickerOpen])
+
+  const togglePicker = () => {
+    if (isPickerOpen) {
+      setPickerOpen(false)
+      return
+    }
+    const anchor = pickerContainerRef.current
+    if (!anchor) return
+    setPickerPosition(computePickerMenuPosition(anchor))
+    setPickerOpen(true)
+  }
 
   const bodyDropData: CanvasDropData = {
     kind: 'schema-body',
@@ -339,7 +411,7 @@ export function SchemaEditor({
             aria-label={dropZoneLabel}
             aria-haspopup="menu"
             aria-expanded={isPickerOpen}
-            onClick={() => setPickerOpen((prev) => !prev)}
+            onClick={togglePicker}
             className={cn(
               'm3-morph-card flex w-full items-center justify-between gap-2 rounded-[20px] border-2 border-dashed px-3 py-2 text-left text-xs outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35',
               isBodyDropTarget
@@ -381,79 +453,91 @@ export function SchemaEditor({
             )}
           </button>
 
-          {isPickerOpen && (
-            <div
-              role="menu"
-              aria-label={`Templates for ${dropZoneLabel}`}
-              className="absolute top-full right-0 left-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-[20px] border border-border bg-surface-lowest p-1.5 shadow-lg"
-            >
-              <div className="flex flex-col gap-0.5">
-                {!isCustomEditorExpanded && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={openCustomEditor}
-                    className="flex w-full items-center gap-2 rounded-[14px] px-2.5 py-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-primary-container/60 hover:text-on-primary-container focus-visible:bg-primary-container/60 focus-visible:outline-none"
-                  >
-                    <FileCode2 className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                    <span>Custom YAML / JSON body</span>
-                  </button>
-                )}
-
-                {templateEntries.length > 0 && (
-                  <>
-                    {!isCustomEditorExpanded && (
-                      <div className="mt-1 border-t border-border/60 px-2.5 pt-1.5 pb-0.5">
-                        <span className="font-expressive text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
-                          Link template ($ref)
-                        </span>
-                      </div>
-                    )}
-                    {templateEntries.map(([name, tplSchema]) => (
-                      <button
-                        key={name}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setCustomOpenOwnerId(null)
-                          linkSchemaRef(owner, name)
-                          setPickerOpen(false)
-                        }}
-                        className="flex w-full items-center justify-between gap-2 rounded-[14px] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-tertiary-container/55 hover:text-on-tertiary-container focus-visible:bg-tertiary-container/55 focus-visible:outline-none"
-                      >
-                        <span className="truncate font-mono font-semibold text-foreground">
-                          {name}
-                        </span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">
-                          {describeSchemaBrief(tplSchema)}
-                        </span>
-                      </button>
-                    ))}
-                  </>
-                )}
-
-                <div
-                  className={cn(
-                    (templateEntries.length > 0 || !isCustomEditorExpanded) &&
-                      'mt-1 border-t border-border/60 pt-1',
+          {isPickerOpen &&
+            pickerPosition &&
+            createPortal(
+              <div
+                ref={pickerMenuRef}
+                role="menu"
+                aria-label={`Templates for ${dropZoneLabel}`}
+                style={{
+                  position: 'fixed',
+                  left: pickerPosition.left,
+                  width: pickerPosition.width,
+                  top: pickerPosition.top,
+                  bottom: pickerPosition.bottom,
+                  maxHeight: pickerPosition.maxHeight,
+                }}
+                className="z-50 overflow-y-auto rounded-[20px] border border-border bg-surface-lowest p-1.5 shadow-xl"
+              >
+                <div className="flex flex-col gap-0.5">
+                  {!isCustomEditorExpanded && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={openCustomEditor}
+                      className="flex w-full items-center gap-2 rounded-[14px] px-2.5 py-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-primary-container/60 hover:text-on-primary-container focus-visible:bg-primary-container/60 focus-visible:outline-none"
+                    >
+                      <FileCode2 className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span>Custom YAML / JSON body</span>
+                    </button>
                   )}
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setPickerOpen(false)
-                      addTemplate()
-                    }}
-                    className="flex w-full items-center gap-1.5 rounded-[14px] px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-low hover:text-foreground focus-visible:bg-surface-low focus-visible:outline-none"
+
+                  {templateEntries.length > 0 && (
+                    <>
+                      {!isCustomEditorExpanded && (
+                        <div className="mt-1 border-t border-border/60 px-2.5 pt-1.5 pb-0.5">
+                          <span className="font-expressive text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+                            Link template ($ref)
+                          </span>
+                        </div>
+                      )}
+                      {templateEntries.map(([name, tplSchema]) => (
+                        <button
+                          key={name}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setCustomOpenOwnerId(null)
+                            linkSchemaRef(owner, name)
+                            setPickerOpen(false)
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-[14px] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-tertiary-container/55 hover:text-on-tertiary-container focus-visible:bg-tertiary-container/55 focus-visible:outline-none"
+                        >
+                          <span className="truncate font-mono font-semibold text-foreground">
+                            {name}
+                          </span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                            {describeSchemaBrief(tplSchema)}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+
+                  <div
+                    className={cn(
+                      (templateEntries.length > 0 || !isCustomEditorExpanded) &&
+                        'mt-1 border-t border-border/60 pt-1',
+                    )}
                   >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    New template
-                  </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setPickerOpen(false)
+                        addTemplate()
+                      }}
+                      className="flex w-full items-center gap-1.5 rounded-[14px] px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-low hover:text-foreground focus-visible:bg-surface-low focus-visible:outline-none"
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      New template
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              </div>,
+              document.body,
+            )}
         </div>
       )}
 

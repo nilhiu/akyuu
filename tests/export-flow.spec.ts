@@ -58,7 +58,7 @@ test('exports authored OpenAPI 3.1 draft as YAML and JSON via preview, copy, and
   await requestCol
     .getByRole('button', { name: 'Request body schema drop zone', exact: true })
     .click()
-  await requestCol
+  await page
     .getByRole('menu', { name: 'Templates for Request body schema drop zone' })
     .getByRole('menuitem', { name: 'Custom YAML / JSON body' })
     .click()
@@ -86,7 +86,7 @@ test('exports authored OpenAPI 3.1 draft as YAML and JSON via preview, copy, and
   await responsesCol
     .getByRole('button', { name: 'Response 200 body schema drop zone', exact: true })
     .click()
-  await responsesCol
+  await page
     .getByRole('menu', { name: 'Templates for Response 200 body schema drop zone' })
     .getByRole('menuitem', { name: /^User\b/ })
     .click()
@@ -99,7 +99,7 @@ test('exports authored OpenAPI 3.1 draft as YAML and JSON via preview, copy, and
   await responsesCol
     .getByRole('button', { name: 'Response 404 body schema drop zone', exact: true })
     .click()
-  await responsesCol
+  await page
     .getByRole('menu', { name: 'Templates for Response 404 body schema drop zone' })
     .getByRole('menuitem', { name: /^Ghost\b/ })
     .click()
