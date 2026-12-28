@@ -5,9 +5,21 @@ import {
   useDragDropManager,
   type DragDropEventHandlers,
 } from '@dnd-kit/react'
-import { Boxes, Download, Plus, Redo2, Trash2, Undo2, Upload } from 'lucide-react'
+import {
+  Boxes,
+  Download,
+  Moon,
+  Plus,
+  Redo2,
+  Route,
+  Sun,
+  Trash2,
+  Undo2,
+  Upload,
+} from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
 import { ExportDialog } from '@/components/ExportDialog'
+import { ShapeBackdrop, ShapeBadge } from '@/components/ExpressiveShape'
 import { ImportDialog } from '@/components/ImportDialog'
 import { MethodColumn } from '@/components/MethodColumn'
 import { RecoveryBanner } from '@/components/RecoveryBanner'
@@ -22,6 +34,7 @@ import { Input } from '@/components/ui/input'
 import type { ExportFormat } from '@/lib/exportSpec'
 import { isPlainRecord } from '@/lib/openapi'
 import { useDraftStore, useDraftTemporal } from '@/lib/store'
+import { applyTheme, persistTheme, readStoredTheme, type ThemeMode } from '@/lib/theme'
 
 function DragSafetyBridge({ onForceCancel }: { onForceCancel: () => void }) {
   const manager = useDragDropManager()
@@ -62,10 +75,16 @@ export function App() {
   const canUndo = useDraftTemporal((s) => s.pastStates.length > 0)
   const canRedo = useDraftTemporal((s) => s.futureStates.length > 0)
 
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme())
   const [draggingTemplate, setDraggingTemplate] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<ExportFormat>('yaml')
+
+  useEffect(() => {
+    applyTheme(theme)
+    persistTheme(theme)
+  }, [theme])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -131,92 +150,126 @@ export function App() {
       <DragSafetyBridge onForceCancel={handleForceCancel} />
 
       <div className="flex min-h-screen flex-col bg-background text-foreground md:h-screen md:overflow-hidden">
-        {/* Top bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-2">
+        {/* Expressive floating top app bar */}
+        <header className="mx-2.5 mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-[26px] border border-border/80 bg-surface-lowest/95 px-3.5 py-2 shadow-xs lg:mx-3 lg:mt-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight">Akyuu</h1>
-              <Badge variant="outline" className="font-mono text-[10px]">
-                OpenAPI {doc.openapi}
+              <h1 className="font-expressive text-lg font-extrabold tracking-tight text-foreground">
+                Akyuu
+              </h1>
+              <Badge variant="sleeve" className="gap-1 px-2 py-0.5 font-mono text-[10px]">
+                <ShapeBackdrop shape="cookie12" className="size-3 text-sleeve" />
+                <span>OpenAPI {doc.openapi}</span>
               </Badge>
             </div>
-            <div className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
-            <Input
-              aria-label="API title"
-              value={doc.info.title}
-              placeholder="API Title"
-              className="h-7 w-44 text-xs font-medium sm:w-52"
-              onChange={(e) => setApiInfo({ title: e.target.value })}
-              onBlur={flushTypingBatch}
-            />
-            <Input
-              aria-label="API version"
-              value={doc.info.version}
-              placeholder="0.1.0"
-              className="h-7 w-20 font-mono text-xs"
-              onChange={(e) => setApiInfo({ version: e.target.value })}
-              onBlur={flushTypingBatch}
-            />
+
+            <div className="flex flex-wrap items-center gap-1 rounded-full border border-border/70 bg-surface-low p-1">
+              <Input
+                aria-label="API title"
+                value={doc.info.title}
+                placeholder="API Title"
+                className="h-7 w-40 rounded-full border-transparent bg-surface-lowest px-3 text-xs font-medium shadow-2xs sm:w-52"
+                onChange={(e) => setApiInfo({ title: e.target.value })}
+                onBlur={flushTypingBatch}
+              />
+              <Input
+                aria-label="API version"
+                value={doc.info.version}
+                placeholder="0.1.0"
+                className="h-7 w-20 rounded-full border-transparent bg-surface-lowest px-2.5 font-mono text-xs shadow-2xs"
+                onChange={(e) => setApiInfo({ version: e.target.value })}
+                onBlur={flushTypingBatch}
+              />
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <Button
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Shape-morphing Akyuu Light / Dark toggle */}
+            <button
               type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Undo"
-              disabled={!canUndo}
-              onClick={undo}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              aria-pressed={theme === 'dark'}
+              title={theme === 'dark' ? 'Switch to Akyuu Light' : 'Switch to Akyuu Dark'}
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="m3-spring inline-flex size-9 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              <Undo2 className="size-3.5" />
-              Undo
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Redo"
-              disabled={!canRedo}
-              onClick={redo}
-            >
-              <Redo2 className="size-3.5" />
-              Redo
-            </Button>
-            <div className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                flushTypingBatch()
-                setImportOpen(true)
-              }}
-            >
-              <Download className="size-3.5" />
-              Import
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              onClick={() => {
-                flushTypingBatch()
-                setExportOpen(true)
-              }}
-            >
-              <Upload className="size-3.5" />
-              Export
-            </Button>
+              <ShapeBadge
+                shape={theme === 'dark' ? 'clover4' : 'sunny'}
+                tone={theme === 'dark' ? 'primary' : 'sleeve'}
+                size="lg"
+                interactive
+                shapeClassName={
+                  theme === 'dark'
+                    ? 'm3-spring rotate-12 transition-transform duration-500'
+                    : 'm3-spring rotate-0 transition-transform duration-500'
+                }
+              >
+                {theme === 'dark' ? <Moon className="size-4" /> : <Sun className="size-4" />}
+              </ShapeBadge>
+            </button>
+
+            {/* M3 Expressive Connected Button Group for Undo / Redo */}
+            <div data-slot="button-group" role="group" aria-label="History controls">
+              <Button
+                type="button"
+                variant="tonal"
+                size="sm"
+                aria-label="Undo"
+                disabled={!canUndo}
+                onClick={undo}
+              >
+                <Undo2 className="size-3.5" />
+                Undo
+              </Button>
+              <Button
+                type="button"
+                variant="tonal"
+                size="sm"
+                aria-label="Redo"
+                disabled={!canRedo}
+                onClick={redo}
+              >
+                <Redo2 className="size-3.5" />
+                Redo
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  flushTypingBatch()
+                  setImportOpen(true)
+                }}
+              >
+                <Download className="size-3.5" />
+                Import
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  flushTypingBatch()
+                  setExportOpen(true)
+                }}
+              >
+                <Upload className="size-3.5" />
+                Export
+              </Button>
+            </div>
           </div>
         </header>
 
         <RecoveryBanner />
 
-        {/* Main workspace: Sidebar + Active Path Canvas (3 columns) or Template Editor */}
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* Main workspace: Rounded Sidebar + Active Path Canvas (3 tonal column shells) or Template Editor */}
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 md:flex-row lg:gap-3 lg:p-3">
           <Sidebar />
 
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 lg:gap-3">
             {activeView === 'template' &&
             selectedTemplate &&
             isPlainRecord(doc.components?.schemas?.[selectedTemplate]) ? (
@@ -226,23 +279,28 @@ export function App() {
               />
             ) : selectedPath && activePathItem ? (
               <>
-                {/* Active Path header bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-4 py-2.5">
+                {/* Active Path expressive header pill bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[24px] border border-border/80 bg-surface-lowest px-3.5 py-2 shadow-xs">
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <ShapeBadge shape="puffyDiamond" tone="tertiary" size="md" interactive>
+                      <Route className="size-3.5" />
+                    </ShapeBadge>
                     <CommitInput
                       key={selectedPath}
                       value={selectedPath}
                       ariaLabel="Active path"
                       placeholder="/users/{id}"
-                      className="w-64 sm:w-80"
-                      inputClassName="h-8 font-mono text-sm font-semibold"
+                      className="w-60 sm:w-80"
+                      inputClassName="h-8 rounded-full bg-surface-low/80 px-3.5 font-mono text-sm font-bold"
                       onCommit={(next) => renamePath(selectedPath, next)}
                     />
                     <Input
                       aria-label="Path summary"
-                      value={typeof activePathItem.summary === 'string' ? activePathItem.summary : ''}
+                      value={
+                        typeof activePathItem.summary === 'string' ? activePathItem.summary : ''
+                      }
                       placeholder="Path summary (optional)"
-                      className="h-8 min-w-44 flex-1 text-xs"
+                      className="h-8 min-w-44 flex-1 rounded-full bg-surface-low/55 px-3.5 text-xs"
                       onChange={(e) =>
                         updatePathMeta(selectedPath, { summary: e.target.value })
                       }
@@ -254,7 +312,7 @@ export function App() {
                     variant="ghost"
                     size="sm"
                     aria-label={`Delete active path ${selectedPath}`}
-                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                     onClick={() => deletePath(selectedPath)}
                   >
                     <Trash2 className="size-3.5" />
@@ -263,7 +321,7 @@ export function App() {
                 </div>
 
                 {/* 3-column Path Canvas: Method | Request | Responses */}
-                <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[252px_minmax(0,1fr)_minmax(0,1fr)] lg:gap-3">
                   <MethodColumn path={selectedPath} selectedMethod={selectedMethod} />
                   <RequestColumn
                     path={selectedPath}
@@ -278,12 +336,16 @@ export function App() {
                 </div>
               </>
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-                <p className="text-sm font-medium">No API path selected</p>
-                <p className="max-w-sm text-xs text-muted-foreground">
-                  Create a path to open its 3-column Method, Request, and Responses canvas.
-                </p>
-                <Button type="button" onClick={() => addPath('/users')}>
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-[28px] border border-border/80 bg-surface-lowest/95 p-8 text-center shadow-xs">
+                <div className="space-y-1">
+                  <p className="font-expressive text-base font-bold text-foreground">
+                    No API path selected
+                  </p>
+                  <p className="max-w-sm text-xs text-muted-foreground">
+                    Create a path to open its 3-column Method, Request, and Responses canvas.
+                  </p>
+                </div>
+                <Button type="button" size="lg" onClick={() => addPath('/users')}>
                   <Plus className="size-4" />
                   New path
                 </Button>
@@ -301,11 +363,15 @@ export function App() {
             <div
               role="status"
               aria-label={`Dragging template ${data.templateName}`}
-              className="pointer-events-none flex items-center gap-2 rounded-md border border-primary bg-card px-3 py-1.5 font-mono text-xs font-semibold text-foreground shadow-lg"
+              className="pointer-events-none flex w-fit items-center gap-2 rounded-full border-2 border-primary bg-primary-container py-1.5 pr-2 pl-1.5 font-mono text-xs font-bold text-on-primary-container shadow-xl"
             >
-              <Boxes className="size-3.5 text-primary" />
+              <ShapeBadge shape="flower" tone="tertiary" size="sm">
+                <Boxes className="size-3.5" />
+              </ShapeBadge>
               <span>{data.templateName}</span>
-              <span className="text-[10px] font-normal text-muted-foreground">$ref</span>
+              <ShapeBadge shape="cookie6" tone="sleeve" size="sm" className="font-mono text-[9px]">
+                $ref
+              </ShapeBadge>
             </div>
           )
         }}

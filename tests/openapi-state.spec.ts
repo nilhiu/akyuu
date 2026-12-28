@@ -7,6 +7,8 @@ import {
   findSchemaRefUsages,
   isDanglingSchemaRef,
   parseSchemaRef,
+  resolveComponentRequestBody,
+  resolveComponentResponse,
   resolvePathParameters,
   schemaRef,
   type OpenApiDocument,
@@ -845,4 +847,127 @@ test('extracts, syncs, renames, preserves, and undoes path-item parameters from 
   const validation = await validate(JSON.stringify(cleanStore.getState().doc))
   expect(validation.valid).toBe(true)
   expect(validation.errors ?? []).toEqual([])
+})
+
+test('resolves local components.responses and components.requestBodies $refs safely including linked schemas, escaped names, cycles, and missing targets', () => {
+  const doc: OpenApiDocument = {
+    openapi: '3.1.0',
+    info: { title: 'Shared Ref API', version: '1.0.0' },
+    paths: {},
+    components: {
+      schemas: {
+        ErrorPayload: {
+          type: 'object',
+          properties: {
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+          examples: [{ code: 'BAD_INPUT', message: 'Invalid field' }],
+        },
+      },
+      responses: {
+        BadRequest: {
+          description: 'Validation failed',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/ErrorPayload' },
+            },
+          },
+        },
+        'Error/v1~beta': {
+          description: 'Escaped response component',
+          content: {
+            'application/problem+json': {
+              schema: {
+                type: 'object',
+                properties: { detail: { type: 'string' } },
+              },
+              example: { detail: 'Something went wrong' },
+            },
+          },
+        },
+        AliasBadRequest: {
+          $ref: '#/components/responses/BadRequest',
+        },
+        CycleA: {
+          $ref: '#/components/responses/CycleB',
+        },
+        CycleB: {
+          $ref: '#/components/responses/CycleA',
+        },
+        DanglingSchemaRes: {
+          description: 'Points to removed schema',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/DeletedModel' },
+            },
+          },
+        },
+      },
+      requestBodies: {
+        UpdatePet: {
+          description: 'Pet payload to update',
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/ErrorPayload' },
+            },
+          },
+        },
+      },
+    },
+  }
+
+  // Response pointing to a components.schemas template
+  const badReq = resolveComponentResponse(doc, '#/components/responses/BadRequest')
+  expect(badReq.name).toBe('BadRequest')
+  expect(badReq.missing).toBe(false)
+  expect(badReq.cyclic).toBe(false)
+  expect(badReq.target?.description).toBe('Validation failed')
+  expect(badReq.mediaType).toBe('application/json')
+  expect(badReq.linkedSchemaName).toBe('ErrorPayload')
+  expect(badReq.linkedSchemaDangling).toBe(false)
+  expect(badReq.linkedSchemaExample).toEqual({ code: 'BAD_INPUT', message: 'Invalid field' })
+
+  // JSON Pointer unescaping (~1 -> /, ~0 -> ~) and inline schema
+  const escaped = resolveComponentResponse(doc, '#/components/responses/Error~1v1~0beta')
+  expect(escaped.name).toBe('Error/v1~beta')
+  expect(escaped.target?.description).toBe('Escaped response component')
+  expect(escaped.mediaType).toBe('application/problem+json')
+  expect(escaped.linkedSchemaName).toBeNull()
+  expect(escaped.example).toEqual({ detail: 'Something went wrong' })
+
+  // Chained local $ref resolves cleanly
+  const chained = resolveComponentResponse(doc, '#/components/responses/AliasBadRequest')
+  expect(chained.name).toBe('AliasBadRequest')
+  expect(chained.target?.description).toBe('Validation failed')
+  expect(chained.linkedSchemaName).toBe('ErrorPayload')
+
+  // Cyclic refs terminate cleanly without throwing
+  const cyclic = resolveComponentResponse(doc, '#/components/responses/CycleA')
+  expect(cyclic.name).toBe('CycleA')
+  expect(cyclic.cyclic).toBe(true)
+  expect(cyclic.target).toBeUndefined()
+
+  // Missing local ref reports missing: true
+  const missing = resolveComponentResponse(doc, '#/components/responses/DoesNotExist')
+  expect(missing.name).toBe('DoesNotExist')
+  expect(missing.missing).toBe(true)
+
+  // Dangling nested schema ref flagged calmly
+  const danglingInner = resolveComponentResponse(doc, '#/components/responses/DanglingSchemaRes')
+  expect(danglingInner.linkedSchemaName).toBe('DeletedModel')
+  expect(danglingInner.linkedSchemaDangling).toBe(true)
+
+  // External ref does not report missing
+  const external = resolveComponentResponse(doc, './common.yaml#/components/responses/Shared')
+  expect(external.name).toBeNull()
+  expect(external.missing).toBe(false)
+
+  // RequestBody resolution
+  const reqBody = resolveComponentRequestBody(doc, '#/components/requestBodies/UpdatePet')
+  expect(reqBody.name).toBe('UpdatePet')
+  expect(reqBody.target?.required).toBe(true)
+  expect(reqBody.target?.description).toBe('Pet payload to update')
+  expect(reqBody.linkedSchemaName).toBe('ErrorPayload')
 })

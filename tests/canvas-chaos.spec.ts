@@ -1,5 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
+async function openCustomBody(container: Locator, dropZoneLabel: string) {
+  await container.getByRole('button', { name: dropZoneLabel, exact: true }).click()
+  await container
+    .page()
+    .getByRole('menu', { name: `Templates for ${dropZoneLabel}` })
+    .getByRole('menuitem', { name: 'Custom YAML / JSON body' })
+    .click()
+}
+
 async function pointerDragTo(page: Page, source: Locator, target: Locator) {
   await source.scrollIntoViewIfNeeded()
   await target.scrollIntoViewIfNeeded()
@@ -57,8 +66,8 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   await page.getByLabel('Operation summary').fill('Create user')
   await page.getByLabel('Operation summary').blur()
 
-  // Column 2: Path parameter stays synced (no manual + path button); add interleaved header, query,
-  // and cookie parameters across separate peer sections (no location dropdown)
+  // Column 2: Path parameter stays synced (no manual + path button); empty Query/Headers/Cookies
+  // sections stay collapsed until added via the slim Parameters bar
   await expect(requestCol.getByRole('button', { name: 'Add path parameter' })).toHaveCount(0)
   await expect(requestCol).not.toContainText('Operation parameters')
 
@@ -68,25 +77,25 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   const cookieParamsSection = requestCol.getByRole('region', { name: 'Cookie parameters' })
 
   await expect(pathParamsSection).toContainText('Path (1)')
-  await expect(queryParamsSection).toContainText('Query (0)')
-  await expect(headerParamsSection).toContainText('Headers (0)')
-  await expect(cookieParamsSection).toContainText('Cookies (0)')
+  await expect(queryParamsSection).toHaveCount(0)
+  await expect(headerParamsSection).toHaveCount(0)
+  await expect(cookieParamsSection).toHaveCount(0)
 
-  await headerParamsSection.getByRole('button', { name: 'Add header parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add header parameter' }).click()
   await headerParamsSection.getByLabel('Header parameter 1 name').fill('X-Trace-Id')
   await headerParamsSection.getByLabel('Header parameter 1 name').blur()
   // Only the type <select> exists per parameter card — no location dropdown
   await expect(headerParamsSection.locator('select')).toHaveCount(1)
 
-  await queryParamsSection.getByRole('button', { name: 'Add query parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add query parameter' }).click()
   await queryParamsSection.getByLabel('Query parameter 1 name').fill('dryRun')
   await queryParamsSection.getByLabel('Query parameter 1 name').blur()
 
-  await cookieParamsSection.getByRole('button', { name: 'Add cookie parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add cookie parameter' }).click()
   await cookieParamsSection.getByLabel('Cookie parameter 1 name').fill('sid')
   await cookieParamsSection.getByLabel('Cookie parameter 1 name').blur()
 
-  await queryParamsSection.getByRole('button', { name: 'Add query parameter' }).click()
+  await requestCol.getByRole('button', { name: 'Add query parameter' }).click()
   await queryParamsSection.getByLabel('Query parameter 2 name').fill('limit')
   await queryParamsSection.getByLabel('Query parameter 2 name').blur()
   await queryParamsSection.getByLabel('Query parameter 2 type').selectOption('integer')
@@ -97,7 +106,11 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   await expect(queryParamsSection).toContainText('Query (1)')
   await expect(queryParamsSection.getByLabel('Query parameter 1 name')).toHaveValue('limit')
 
+  // Empty Request Body starts collapsed to the unified drop/click control until opened
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
+  await expect(reqYaml).toHaveCount(0)
+  await openCustomBody(requestCol, 'Request body schema drop zone')
+  await expect(reqYaml).toBeFocused()
   await reqYaml.fill(
     [
       'name: ""',
@@ -112,14 +125,22 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
   )
   await reqYaml.blur()
 
-  // Check generated OpenAPI schema preview reflects inferred types
-  await requestCol.getByText('Preview OpenAPI schema').click()
+  // Check generated OpenAPI schema preview icon toggle reflects inferred types
+  await requestCol.getByRole('button', { name: 'Preview OpenAPI schema' }).click()
   await expect(requestCol).toContainText('"type": "integer"')
   await expect(requestCol).toContainText('"type": "number"')
 
-  // Column 3: Add 201 response with a header, and paste raw JSON into Response 200
+  // Check YAML shortcuts "?" tooltip opens and dismisses cleanly on Escape
+  await requestCol.getByRole('button', { name: 'YAML editor shortcuts' }).click()
+  const shortcutsTip = requestCol.getByRole('tooltip')
+  await expect(shortcutsTip).toContainText('Tab')
+  await expect(shortcutsTip).toContainText('$ref: TemplateName')
+  await page.keyboard.press('Escape')
+  await expect(shortcutsTip).toBeHidden()
+
+  // Column 3: Add next response (201) via header Add with a header, and paste raw JSON into Response 200
   const responsesCol = page.getByRole('region', { name: 'Responses column' })
-  await responsesCol.getByRole('button', { name: 'Add 201 response' }).click()
+  await responsesCol.getByRole('button', { name: 'Add response' }).click()
 
   const res201 = responsesCol.getByRole('article', { name: 'Response 201' })
   await res201.getByRole('button', { name: 'Add header to response 201' }).click()
@@ -128,6 +149,8 @@ test('authors nested YAML and pasted JSON schemas, drags templates onto bodies a
 
   const res200 = responsesCol.getByRole('article', { name: 'Response 200' })
   const res200Yaml = res200.getByLabel('Response 200 YAML schema', { exact: true })
+  await expect(res200Yaml).toHaveCount(0)
+  await openCustomBody(res200, 'Response 200 body schema drop zone')
   await res200Yaml.fill('{"id": 1, "active": true}')
   await res200Yaml.blur()
 
@@ -350,10 +373,16 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
 
-  // 1. Author YAML using Tab / Shift+Tab / Escape directly inside the textarea
+  // 1. Open collapsed Request body via unified menu, confirm Hide works while empty, then author YAML
   const requestCol = page.getByRole('region', { name: 'Request column' })
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
-  await reqYaml.click()
+  await expect(reqYaml).toHaveCount(0)
+  await openCustomBody(requestCol, 'Request body schema drop zone')
+  await requestCol.getByRole('button', { name: 'Hide empty body editor' }).click()
+  await expect(reqYaml).toHaveCount(0)
+
+  await openCustomBody(requestCol, 'Request body schema drop zone')
+  await expect(reqYaml).toBeFocused()
   await page.keyboard.type('profile:')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Tab')
@@ -429,11 +458,27 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await reqYaml.blur()
   await expect(requestCol).not.toContainText('YAML parse error')
 
-  // 2. Create Account template, then return to starter /hello path canvas
+  // 2. Create a tall Account template (> 8 lines) to also verify expandable template preview
   await page.getByRole('button', { name: 'Add template' }).click()
   const tplNameInput = page.getByLabel('Template name', { exact: true })
   await tplNameInput.fill('Account')
   await tplNameInput.press('Enter')
+  const accountYaml = page.getByLabel('Template Account YAML schema', { exact: true })
+  await accountYaml.fill(
+    [
+      'id: 1',
+      'name: Ada',
+      'email: ada@example.com',
+      'role: admin',
+      'active: true',
+      'plan: pro',
+      'region: eu',
+      'locale: en',
+      'timezone: UTC',
+      'hiddenBottomField: revealed',
+    ].join('\n'),
+  )
+  await accountYaml.blur()
   await page.getByRole('button', { name: 'Back to /hello' }).click()
 
   const templateCard = page.getByRole('listitem', { name: 'Template Account', exact: true })
@@ -441,6 +486,7 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   const res200 = page
     .getByRole('region', { name: 'Responses column' })
     .getByRole('article', { name: 'Response 200' })
+  await openCustomBody(res200, 'Response 200 body schema drop zone')
   const res200YamlDrop = res200.getByLabel('Response 200 YAML drop zone', { exact: true })
 
   const srcBox = (await templateCard.boundingBox())!
@@ -479,9 +525,14 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await expect(templateCard).toBeVisible()
   await expect(requestCol).not.toContainText('$ref: #/components/schemas/Account')
 
-  // 6. Complete root drop AND nested YAML drop, then delete referenced template and verify Undo recovery
+  // 6. Complete root drop AND nested YAML drop, verify 8-line expandable preview, then delete referenced template and verify Undo recovery
   await pointerDragTo(page, templateCard, reqDropZone)
   await expect(requestCol).toContainText('$ref: #/components/schemas/Account')
+  await expect(requestCol).not.toContainText('hiddenBottomField: revealed')
+  await requestCol.getByRole('button', { name: 'Show 2 more lines' }).click()
+  await expect(requestCol).toContainText('hiddenBottomField: revealed')
+  await requestCol.getByRole('button', { name: 'Show less' }).click()
+  await expect(requestCol).not.toContainText('hiddenBottomField: revealed')
 
   await pointerDragTo(page, templateCard, res200YamlDrop)
   await expect(
@@ -518,17 +569,14 @@ test('syncs path parameters from path input across methods, renames, undo, and m
   const requestCol = page.getByRole('region', { name: 'Request column' })
   const methodCol = page.getByRole('region', { name: 'Method column' })
 
-  // Starter /hello path has no {param} segments, so Path section stays hidden while Query/Headers/Cookies show
+  // Starter /hello path has no {param} segments, so empty parameter sections stay hidden behind the slim bar
   await expect(requestCol.getByRole('region', { name: 'Path parameters' })).toHaveCount(0)
-  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toContainText(
-    'Query (0)',
-  )
-  await expect(requestCol.getByRole('region', { name: 'Header parameters' })).toContainText(
-    'Headers (0)',
-  )
-  await expect(requestCol.getByRole('region', { name: 'Cookie parameters' })).toContainText(
-    'Cookies (0)',
-  )
+  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('region', { name: 'Header parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('region', { name: 'Cookie parameters' })).toHaveCount(0)
+  await expect(requestCol.getByRole('button', { name: 'Add query parameter' })).toBeVisible()
+  await expect(requestCol.getByRole('button', { name: 'Add header parameter' })).toBeVisible()
+  await expect(requestCol.getByRole('button', { name: 'Add cookie parameter' })).toBeVisible()
 
   // Create a path with two path parameters before adding any method
   await page.getByRole('button', { name: 'Add path', exact: true }).click()
@@ -600,9 +648,7 @@ test('syncs path parameters from path input across methods, renames, undo, and m
   await pathInput.fill('/api/v1/users/{}')
   await pathInput.press('Enter')
   await expect(requestCol.getByRole('region', { name: 'Path parameters' })).toHaveCount(0)
-  await expect(requestCol.getByRole('region', { name: 'Query parameters' })).toContainText(
-    'Query (0)',
-  )
+  await expect(requestCol.getByRole('button', { name: 'Add query parameter' })).toBeVisible()
 
   await pathInput.fill('/api/v1/users/{id}/friends/{id}')
   await pathInput.press('Enter')

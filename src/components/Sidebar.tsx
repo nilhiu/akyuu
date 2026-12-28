@@ -12,6 +12,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { ShapeBackdrop, ShapeBadge } from '@/components/ExpressiveShape'
+import { HelpTooltip } from '@/components/HelpTooltip'
 import { MethodBadge } from '@/components/MethodBadge'
 import { TEMPLATE_DRAG_TYPE, type TemplateDragData } from '@/components/dnd'
 import { Button } from '@/components/ui/button'
@@ -86,7 +88,7 @@ function GroupRenameInput({
           value={draft}
           placeholder="/api/v1"
           className={cn(
-            'h-6 min-w-0 flex-1 px-1.5 font-mono text-xs',
+            'h-6.5 min-w-0 flex-1 rounded-full px-2.5 font-mono text-xs',
             error && 'border-destructive focus-visible:border-destructive',
           )}
           onChange={(e) => {
@@ -117,7 +119,7 @@ function GroupRenameInput({
         </Button>
       </div>
       {error && (
-        <p role="alert" className="mt-0.5 text-[11px] text-destructive">
+        <p role="alert" className="mt-0.5 text-[11px] font-medium text-destructive">
           {error}
         </p>
       )}
@@ -165,8 +167,8 @@ function PathTreeNodes({
         'flex flex-col gap-1',
         depth > 0 &&
           (depth <= 4
-            ? 'mt-1 ml-2 border-l border-sidebar-border/80 pl-1.5'
-            : 'mt-1 ml-1 border-l border-sidebar-border/60 pl-1'),
+            ? 'mt-1 ml-2.5 border-l-2 border-primary/20 pl-2'
+            : 'mt-1 ml-1.5 border-l-2 border-primary/15 pl-1.5'),
       )}
     >
       {nodes.map((node) => {
@@ -178,10 +180,10 @@ function PathTreeNodes({
               key={node.path}
               role="listitem"
               className={cn(
-                'group flex items-start justify-between gap-1 rounded-md border px-2 py-1.5 transition-colors',
+                'm3-morph-card group flex items-start justify-between gap-1.5 border px-2.5 py-2',
                 isSelected
-                  ? 'border-ring bg-sidebar-accent text-sidebar-accent-foreground'
-                  : 'border-transparent hover:border-border hover:bg-muted/50',
+                  ? 'rounded-[22px] border-primary/45 bg-primary-container text-on-primary-container shadow-xs'
+                  : 'rounded-[14px] border-transparent bg-surface-lowest/65 hover:rounded-[20px] hover:border-primary/25 hover:bg-surface-lowest',
               )}
             >
               <button
@@ -190,8 +192,16 @@ function PathTreeNodes({
                 onClick={() => onSelectPath(node.path)}
                 className="min-w-0 flex-1 text-left"
               >
-                <p className="truncate font-mono text-xs font-medium">{node.label}</p>
-                <div className="mt-1 flex flex-wrap gap-1">
+                <div className="flex items-center gap-1.5">
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-full bg-tertiary"
+                    />
+                  )}
+                  <p className="truncate font-mono text-xs font-semibold">{node.label}</p>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1">
                   {methods.length === 0 ? (
                     <span className="text-[10px] text-muted-foreground">No methods</span>
                   ) : (
@@ -206,7 +216,7 @@ function PathTreeNodes({
                 variant="ghost"
                 size="icon-xs"
                 aria-label={`Delete path ${node.path}`}
-                className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                className="shrink-0 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                 onClick={() => onDeletePath(node.path)}
               >
                 <Trash2 className="size-3" />
@@ -225,10 +235,10 @@ function PathTreeNodes({
             <div role="group" aria-label={`Group ${node.prefix}`}>
               <div
                 className={cn(
-                  'flex items-center justify-between gap-1 rounded-md border px-1.5 py-1 transition-colors',
+                  'm3-morph-card flex items-center justify-between gap-1 border px-2 py-1.5',
                   isCollapsed && containsSelected
-                    ? 'border-ring/60 bg-sidebar-accent/60 text-sidebar-accent-foreground'
-                    : 'border-transparent hover:border-border/80 hover:bg-muted/40',
+                    ? 'rounded-[18px] border-primary/45 bg-primary-container/70 text-on-primary-container'
+                    : 'rounded-[14px] border-transparent hover:rounded-[18px] hover:border-border/80 hover:bg-surface-lowest/80',
                 )}
               >
                 {isEditing ? (
@@ -250,19 +260,17 @@ function PathTreeNodes({
                     >
                       {isCollapsed ? (
                         <ChevronRight
-                          className="size-3.5 shrink-0 text-muted-foreground"
+                          className="size-3.5 shrink-0 text-secondary"
                           aria-hidden="true"
                         />
                       ) : (
                         <ChevronDown
-                          className="size-3.5 shrink-0 text-muted-foreground"
+                          className="size-3.5 shrink-0 text-secondary"
                           aria-hidden="true"
                         />
                       )}
-                      <span className="truncate font-mono text-xs font-semibold">
-                        {node.label}
-                      </span>
-                      <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
+                      <span className="truncate font-mono text-xs font-bold">{node.label}</span>
+                      <span className="shrink-0 rounded-full bg-surface-high px-1.5 py-0 text-[10px] font-semibold text-muted-foreground">
                         ({node.pathCount})
                       </span>
                     </button>
@@ -295,7 +303,7 @@ function PathTreeNodes({
                         size="icon-xs"
                         aria-label={`Delete group ${node.prefix}`}
                         title={`Delete group ${node.prefix} (${node.pathCount} paths)`}
-                        className="size-5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        className="size-5 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                         onClick={() => onDeleteGroup(node.prefix)}
                       >
                         <Trash2 className="size-3" />
@@ -363,16 +371,18 @@ function DraggableTemplateItem({
       role="listitem"
       aria-label={`Template ${name}`}
       className={cn(
-        'group flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-sm transition-colors select-none cursor-grab active:cursor-grabbing',
+        'm3-morph-card group flex items-center gap-2 border px-2.5 py-2 text-sm select-none cursor-grab active:cursor-grabbing',
         isSelected
-          ? 'border-ring bg-sidebar-accent text-sidebar-accent-foreground'
-          : 'border-border/80 bg-card hover:border-ring/60 hover:bg-muted/40',
+          ? 'rounded-[24px] border-tertiary/55 bg-tertiary-container text-on-tertiary-container shadow-xs'
+          : 'rounded-[18px] border-border/80 bg-surface-lowest hover:rounded-[24px] hover:border-tertiary/50 hover:bg-tertiary-container/35 hover:-translate-y-0.5 hover:shadow-xs',
         isDragging && 'opacity-45',
       )}
     >
-      <GripVertical className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <ShapeBadge shape="gem" tone="tertiary" size="xs">
+        <GripVertical className="size-2.5" aria-hidden="true" />
+      </ShapeBadge>
       <div className="min-w-0 flex-1" onClick={onEdit}>
-        <p className="truncate font-mono text-xs font-medium">{name}</p>
+        <p className="truncate font-mono text-xs font-semibold">{name}</p>
         <p className="text-[11px] text-muted-foreground">
           {schemaBrief}
           {usageCount > 0 ? ` · ${usageCount} ${usageCount === 1 ? 'ref' : 'refs'}` : ''}
@@ -394,7 +404,7 @@ function DraggableTemplateItem({
           variant="ghost"
           size="icon-xs"
           aria-label={`Delete template ${name}`}
-          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
           onClick={onDelete}
         >
           <Trash2 className="size-3" />
@@ -501,19 +511,32 @@ export function Sidebar() {
   return (
     <aside
       aria-label="Workspace sidebar"
-      className="flex w-full shrink-0 flex-col border-b border-border bg-sidebar md:w-72 md:border-r md:border-b-0 md:overflow-y-auto"
+      className="relative flex w-full shrink-0 flex-col overflow-hidden rounded-[26px] border border-border/80 bg-surface-low shadow-xs md:w-72"
     >
-      {/* Paths section */}
-      <section aria-label="Paths" className="border-b border-sidebar-border p-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            <Route className="size-3.5" aria-hidden="true" />
-            <span>Paths</span>
-            <span className="font-normal">({pathKeys.length})</span>
+      {/* Subtle decorative sakura blossom watermark */}
+      <ShapeBackdrop
+        shape="flower"
+        className="pointer-events-none absolute -right-10 -bottom-10 size-40 text-tertiary/8 dark:text-tertiary/10"
+      />
+
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden md:overflow-y-auto">
+        {/* Paths section */}
+        <section aria-label="Paths" className="border-b border-sidebar-border/80 p-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShapeBadge shape="clover4" tone="secondary" size="md" interactive>
+              <Route className="size-3.5" aria-hidden="true" />
+            </ShapeBadge>
+            <div className="font-expressive flex items-center gap-1 text-xs font-bold tracking-wide text-foreground uppercase">
+              <span>Paths</span>
+              <span className="rounded-full bg-secondary-container/75 px-1.5 py-0.5 text-[10px] font-bold text-on-secondary-container">
+                ({pathKeys.length})
+              </span>
+            </div>
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="xs"
             aria-label="Add path"
             onClick={() => addPath()}
@@ -524,9 +547,12 @@ export function Sidebar() {
         </div>
 
         {pathKeys.length === 0 ? (
-          <p className="rounded-md border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
-            No paths yet. Add one to open its canvas.
-          </p>
+          <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-secondary/45 bg-surface-lowest/60 p-4 text-center text-xs text-muted-foreground">
+            <ShapeBadge shape="clover4" tone="secondary" size="sm">
+              <Route className="size-3" />
+            </ShapeBadge>
+            <p>No paths yet. Add one to open its canvas.</p>
+          </div>
         ) : (
           <PathTreeNodes
             nodes={pathTree}
@@ -548,17 +574,31 @@ export function Sidebar() {
         )}
       </section>
 
-      {/* Schema Templates ($ref) section */}
-      <section aria-label="Templates" className="flex-1 p-3">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            <Boxes className="size-3.5" aria-hidden="true" />
-            <span>Templates</span>
-            <span className="font-normal">({templateEntries.length})</span>
+        {/* Schema Templates ($ref) section */}
+        <section aria-label="Templates" className="flex-1 p-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShapeBadge shape="flower" tone="tertiary" size="md" interactive>
+              <Boxes className="size-3.5" aria-hidden="true" />
+            </ShapeBadge>
+            <div className="font-expressive flex items-center gap-1 text-xs font-bold tracking-wide text-foreground uppercase">
+              <span>Templates</span>
+              <span className="rounded-full bg-tertiary-container/80 px-1.5 py-0.5 text-[10px] font-bold text-on-tertiary-container">
+                ({templateEntries.length})
+              </span>
+            </div>
+            <HelpTooltip label="How templates work" align="center">
+              Drag a template onto a Request, Response, or YAML editor—or click a body drop zone—to
+              link a{' '}
+              <code className="rounded bg-tertiary-container/65 px-1 py-0.5 font-mono text-[10px] text-on-tertiary-container">
+                $ref
+              </code>
+              .
+            </HelpTooltip>
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="tertiary"
             size="xs"
             aria-label="Add template"
             onClick={() => addTemplate()}
@@ -567,17 +607,16 @@ export function Sidebar() {
             Add
           </Button>
         </div>
-        <p className="mb-2 text-[11px] text-muted-foreground">
-          Drag a template onto a Request, Response, or YAML editor to link a{' '}
-          <code className="font-mono">$ref</code>.
-        </p>
 
         {templateEntries.length === 0 ? (
-          <p className="rounded-md border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
-            No templates yet. Create a reusable schema here.
-          </p>
+          <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-tertiary/45 bg-surface-lowest/60 p-4 text-center text-xs text-muted-foreground">
+            <ShapeBadge shape="flower" tone="tertiary" size="sm">
+              <Boxes className="size-3" />
+            </ShapeBadge>
+            <p>No templates yet. Create a reusable schema here.</p>
+          </div>
         ) : (
-          <div role="list" className="flex flex-col gap-1.5">
+          <div role="list" className="flex flex-col gap-2">
             {templateEntries.map(([name, schema]) => {
               const schemaBrief = describeSchemaBrief(schema)
               const usageCount = findSchemaRefUsages(doc, name).length
@@ -596,7 +635,8 @@ export function Sidebar() {
             })}
           </div>
         )}
-      </section>
+        </section>
+      </div>
     </aside>
   )
 }

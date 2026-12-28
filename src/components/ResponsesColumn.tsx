@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { cn } from 'cn'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Sparkles, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
+import { ComponentRefPreview } from '@/components/ComponentRefPreview'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { SchemaEditor } from '@/components/SchemaEditor'
 import { Button } from '@/components/ui/button'
@@ -11,6 +14,7 @@ import {
   getPrimaryMediaType,
   getSchemaPrimaryType,
   isPlainRecord,
+  resolveComponentResponse,
   type FieldType,
   type HeaderObject,
   type HttpMethod,
@@ -18,14 +22,20 @@ import {
 } from '@/lib/openapi'
 import { useDraftStore } from '@/lib/store'
 
-const QUICK_STATUS_CODES = ['200', '201', '204', '400', '401', '404', '500'] as const
-
 function statusTone(code: string): string {
-  if (code.startsWith('2')) return 'border-emerald-200 bg-emerald-50 text-emerald-800'
-  if (code.startsWith('3')) return 'border-blue-200 bg-blue-50 text-blue-800'
-  if (code.startsWith('4')) return 'border-amber-200 bg-amber-50 text-amber-800'
-  if (code.startsWith('5')) return 'border-red-200 bg-red-50 text-red-800'
-  return 'border-border bg-muted text-foreground'
+  if (code.startsWith('2')) {
+    return 'border-secondary/45 bg-secondary-container text-on-secondary-container'
+  }
+  if (code.startsWith('3')) {
+    return 'border-primary/45 bg-primary-container text-on-primary-container'
+  }
+  if (code.startsWith('4')) {
+    return 'border-sleeve/50 bg-sleeve-container text-on-sleeve-container'
+  }
+  if (code.startsWith('5')) {
+    return 'border-destructive/45 bg-destructive-container text-on-destructive-container'
+  }
+  return 'border-border bg-surface-high text-foreground'
 }
 
 function ResponseCard({
@@ -41,6 +51,7 @@ function ResponseCard({
   response: ResponseObject
   isDraggingTemplate: boolean
 }) {
+  const doc = useDraftStore((s) => s.doc)
   const renameResponseStatus = useDraftStore((s) => s.renameResponseStatus)
   const updateResponseMeta = useDraftStore((s) => s.updateResponseMeta)
   const deleteResponse = useDraftStore((s) => s.deleteResponse)
@@ -51,6 +62,7 @@ function ResponseCard({
   const renameResponseMediaType = useDraftStore((s) => s.renameResponseMediaType)
   const removeResponseBody = useDraftStore((s) => s.removeResponseBody)
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+  const [clearNonce, setClearNonce] = useState(0)
 
   const responseRef = typeof response.$ref === 'string' ? response.$ref : null
   const headers = isPlainRecord(response.headers)
@@ -63,36 +75,40 @@ function ResponseCard({
   const mediaType = getPrimaryMediaType(response.content)
 
   if (responseRef) {
+    const resolved = resolveComponentResponse(doc, responseRef)
     return (
       <article
         aria-label={`Response ${statusCode}`}
-        className="space-y-2 rounded-lg border border-border bg-card p-3"
+        className="space-y-2.5 rounded-[24px] border border-border/75 bg-surface-low/65 p-3.5 shadow-2xs"
       >
-        <div className="flex items-start gap-2">
+        <div className="flex items-center justify-between gap-2">
           <CommitInput
             value={statusCode}
             ariaLabel={`Status code ${statusCode}`}
             className="w-20 shrink-0"
-            inputClassName={cn('h-7 font-mono text-xs font-semibold', statusTone(statusCode))}
+            inputClassName={cn(
+              'h-7 rounded-full text-center font-mono text-xs font-bold',
+              statusTone(statusCode),
+            )}
             onCommit={(next) => renameResponseStatus(path, method, statusCode, next)}
           />
-          <div className="min-w-0 flex-1 rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
-            <p className="truncate font-mono text-xs text-foreground">$ref: {responseRef}</p>
-          </div>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             aria-label={`Delete response ${statusCode}`}
-            className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            className="shrink-0 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
             onClick={() => deleteResponse(path, method, statusCode)}
           >
             <Trash2 className="size-3" />
           </Button>
         </div>
-        <p className="text-[11px] text-muted-foreground">
-          Referenced response preserved as-is on export.
-        </p>
+
+        <ComponentRefPreview
+          resolved={resolved}
+          sectionLabel="responses"
+          preservedNote="Shared response · preserved as-is on export."
+        />
       </article>
     )
   }
@@ -100,7 +116,7 @@ function ResponseCard({
   return (
     <article
       aria-label={`Response ${statusCode}`}
-      className="space-y-3 rounded-lg border border-border bg-card p-3"
+      className="space-y-3 rounded-[24px] border border-border/75 bg-surface-low/65 p-3.5 shadow-2xs"
     >
       {/* Status code & description */}
       <div className="flex items-start gap-2">
@@ -108,7 +124,10 @@ function ResponseCard({
           value={statusCode}
           ariaLabel={`Status code ${statusCode}`}
           className="w-20 shrink-0"
-          inputClassName={cn('h-7 font-mono text-xs font-semibold', statusTone(statusCode))}
+          inputClassName={cn(
+            'h-7 rounded-full text-center font-mono text-xs font-bold',
+            statusTone(statusCode),
+          )}
           onCommit={(next) => renameResponseStatus(path, method, statusCode, next)}
         />
         <Input
@@ -126,41 +145,41 @@ function ResponseCard({
           variant="ghost"
           size="icon-xs"
           aria-label={`Delete response ${statusCode}`}
-          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="shrink-0 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
           onClick={() => deleteResponse(path, method, statusCode)}
         >
           <Trash2 className="size-3" />
         </Button>
       </div>
 
-      {/* Response Headers */}
-      <div className="space-y-1.5 border-t border-border/70 pt-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            Headers ({headers.length})
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            aria-label={`Add header to response ${statusCode}`}
-            onClick={() => addResponseHeader(path, method, statusCode)}
-          >
-            <Plus className="size-3" />
-            Header
-          </Button>
-        </div>
+      {/* Response Headers (expanded only when headers exist) */}
+      {headers.length > 0 && (
+        <div className="space-y-2 border-t border-border/65 pt-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-expressive text-[11px] font-bold text-muted-foreground">
+              Headers ({headers.length})
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              aria-label={`Add header to response ${statusCode}`}
+              onClick={() => addResponseHeader(path, method, statusCode)}
+            >
+              <Plus className="size-3" />
+              Header
+            </Button>
+          </div>
 
-        {headers.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {headers.map(([headerName, headerObj]) =>
               typeof headerObj.$ref === 'string' ? (
                 <div
                   key={headerName}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-background p-2"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-surface-lowest p-2.5"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-xs font-medium text-foreground">
+                    <p className="truncate font-mono text-xs font-semibold text-foreground">
                       {headerName}
                     </p>
                     <p className="truncate font-mono text-[11px] text-muted-foreground">
@@ -172,7 +191,7 @@ function ResponseCard({
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`Remove header ${headerName}`}
-                    className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    className="shrink-0 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                     onClick={() => removeResponseHeader(path, method, statusCode, headerName)}
                   >
                     <Trash2 className="size-3" />
@@ -181,7 +200,7 @@ function ResponseCard({
               ) : (
                 <div
                   key={headerName}
-                  className="rounded-md border border-border/80 bg-background p-2"
+                  className="rounded-2xl border border-border/80 bg-surface-lowest p-2.5 shadow-2xs"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <CommitInput
@@ -201,7 +220,7 @@ function ResponseCard({
                           schemaType: e.target.value as FieldType,
                         })
                       }
-                      className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
+                      className="h-7 rounded-full border border-input bg-surface-low px-2.5 text-xs text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
                     >
                       {FIELD_TYPES.filter((t) => t !== 'object' && t !== 'array').map((t) => (
                         <option key={t} value={t}>
@@ -209,7 +228,7 @@ function ResponseCard({
                         </option>
                       ))}
                     </select>
-                    <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-muted-foreground select-none">
+                    <label className="flex cursor-pointer items-center gap-1 rounded-full bg-surface-low px-2 py-1 text-[11px] font-medium text-muted-foreground select-none">
                       <input
                         type="checkbox"
                         aria-label={`Header ${headerName} required`}
@@ -228,7 +247,7 @@ function ResponseCard({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Remove header ${headerName}`}
-                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                       onClick={() => removeResponseHeader(path, method, statusCode, headerName)}
                     >
                       <Trash2 className="size-3" />
@@ -238,7 +257,7 @@ function ResponseCard({
                     aria-label={`Header ${headerName} description`}
                     value={typeof headerObj.description === 'string' ? headerObj.description : ''}
                     placeholder="Description (optional)"
-                    className="mt-1.5 h-7 text-xs"
+                    className="mt-2 h-7 text-xs"
                     onChange={(e) =>
                       updateResponseHeader(path, method, statusCode, headerName, {
                         description: e.target.value,
@@ -250,40 +269,58 @@ function ResponseCard({
               ),
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Response Body */}
-      <div className="space-y-2 border-t border-border/70 pt-2.5">
+      <div className="space-y-2 border-t border-border/65 pt-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-muted-foreground">Body</span>
-          {hasContent && (
-            <div className="flex items-center gap-1.5">
-              <CommitInput
-                value={mediaType}
-                ariaLabel={`Response ${statusCode} media type`}
-                placeholder={DEFAULT_MEDIA_TYPE}
-                className="w-40"
-                inputClassName="h-6 font-mono text-[11px]"
-                onCommit={(next) =>
-                  renameResponseMediaType(path, method, statusCode, mediaType, next)
-                }
-              />
+          <span className="font-expressive text-[11px] font-bold text-muted-foreground">Body</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {headers.length === 0 && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="xs"
-                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                onClick={() => removeResponseBody(path, method, statusCode)}
+                aria-label={`Add header to response ${statusCode}`}
+                onClick={() => addResponseHeader(path, method, statusCode)}
               >
-                <Trash2 className="size-3" />
-                Clear
+                <Plus className="size-3" />
+                Header
               </Button>
-            </div>
-          )}
+            )}
+            {hasContent && (
+              <>
+                <CommitInput
+                  value={mediaType}
+                  ariaLabel={`Response ${statusCode} media type`}
+                  placeholder={DEFAULT_MEDIA_TYPE}
+                  className="w-40"
+                  inputClassName="h-6.5 font-mono text-[11px]"
+                  onCommit={(next) =>
+                    renameResponseMediaType(path, method, statusCode, mediaType, next)
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
+                  onClick={() => {
+                    removeResponseBody(path, method, statusCode)
+                    setClearNonce((n) => n + 1)
+                  }}
+                >
+                  <Trash2 className="size-3" />
+                  Clear
+                </Button>
+              </>
+            )}
+          </div>
         </div>
 
         <SchemaEditor
+          key={clearNonce}
           owner={{ kind: 'response', path, method, statusCode, mediaType }}
           isDraggingTemplate={isDraggingTemplate}
           allowRootRef
@@ -311,14 +348,25 @@ export function ResponsesColumn({
 
   if (!method || !op) {
     return (
-      <section aria-label="Responses column" className="flex min-h-0 flex-col bg-background">
-        <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
-          <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            Responses
-          </h2>
+      <section
+        aria-label="Responses column"
+        className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
+      >
+        <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-surface-low/80 px-3.5 py-2">
+          <div className="flex items-center gap-2">
+            <ShapeBadge shape="gem" tone="sleeve" size="md" interactive>
+              <Sparkles className="size-3.5" aria-hidden="true" />
+            </ShapeBadge>
+            <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
+              Responses
+            </h2>
+          </div>
         </header>
-        <div className="flex flex-1 items-center justify-center p-6 text-center text-xs text-muted-foreground">
-          Select or add an HTTP method to define its responses.
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+          <ShapeBadge shape="gem" tone="sleeve" size="lg">
+            <Sparkles className="size-4" />
+          </ShapeBadge>
+          <p>Select or add an HTTP method to define its responses.</p>
         </div>
       </section>
     )
@@ -330,21 +378,28 @@ export function ResponsesColumn({
           !entry[0].startsWith('x-') && isPlainRecord(entry[1]),
       )
     : []
-  const existingCodes = new Set(responseEntries.map(([code]) => code))
 
   return (
-    <section aria-label="Responses column" className="flex min-h-0 flex-col bg-background">
-      <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
+    <section
+      aria-label="Responses column"
+      className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
+    >
+      <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-surface-low/80 px-3.5 py-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <ShapeBadge shape="gem" tone="sleeve" size="md" interactive>
+            <Sparkles className="size-3.5" aria-hidden="true" />
+          </ShapeBadge>
+          <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
             Responses
           </h2>
           <MethodBadge method={method} compact />
-          <span className="text-xs text-muted-foreground">({responseEntries.length})</span>
+          <ShapeBadge shape="clover8" tone="sleeve" size="sm">
+            {responseEntries.length}
+          </ShapeBadge>
         </div>
         <Button
           type="button"
-          variant="outline"
+          variant="tonal"
           size="xs"
           aria-label="Add response"
           onClick={() => addResponse(path, method)}
@@ -354,29 +409,14 @@ export function ResponsesColumn({
         </Button>
       </header>
 
-      <div className="flex-1 space-y-3 overflow-y-auto p-3">
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[11px] text-muted-foreground">Quick add:</span>
-          {QUICK_STATUS_CODES.map((code) => (
-            <Button
-              key={code}
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={existingCodes.has(code)}
-              aria-label={`Add ${code} response`}
-              className="font-mono"
-              onClick={() => addResponse(path, method, code)}
-            >
-              +{code}
-            </Button>
-          ))}
-        </div>
-
+      <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
         {responseEntries.length === 0 ? (
-          <p className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-            No responses yet. Add a status code above.
-          </p>
+          <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-sleeve/55 bg-surface-low/60 p-4 text-center text-xs text-muted-foreground">
+            <ShapeBadge shape="sunny" tone="sleeve" size="sm">
+              <Sparkles className="size-3" />
+            </ShapeBadge>
+            <p>No responses yet. Click Add above.</p>
+          </div>
         ) : (
           <div className="space-y-3">
             {responseEntries.map(([statusCode, response]) => (

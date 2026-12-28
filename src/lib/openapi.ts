@@ -30,6 +30,8 @@ export type OperationParameterLocation = (typeof OPERATION_PARAMETER_LOCATIONS)[
 
 export const DEFAULT_MEDIA_TYPE = 'application/json'
 export const SCHEMA_REF_PREFIX = '#/components/schemas/'
+export const RESPONSE_REF_PREFIX = '#/components/responses/'
+export const REQUEST_BODY_REF_PREFIX = '#/components/requestBodies/'
 
 export interface SchemaObject {
   $ref?: string
@@ -112,6 +114,8 @@ export interface PathItemObject {
 
 export interface ComponentsObject {
   schemas?: Record<string, SchemaObject>
+  responses?: Record<string, ResponseObject>
+  requestBodies?: Record<string, RequestBodyObject>
   [key: string]: unknown
 }
 
@@ -208,11 +212,149 @@ export function schemaRef(templateName: string): string {
   return `${SCHEMA_REF_PREFIX}${escapeJsonPointer(templateName)}`
 }
 
-export function parseSchemaRef(ref: string | undefined): string | null {
-  if (typeof ref !== 'string' || !ref.startsWith(SCHEMA_REF_PREFIX)) {
+export function parseComponentRef(ref: string | undefined, prefix: string): string | null {
+  if (typeof ref !== 'string' || !ref.startsWith(prefix)) {
     return null
   }
-  return unescapeJsonPointer(ref.slice(SCHEMA_REF_PREFIX.length))
+  return unescapeJsonPointer(ref.slice(prefix.length))
+}
+
+export function parseSchemaRef(ref: string | undefined): string | null {
+  return parseComponentRef(ref, SCHEMA_REF_PREFIX)
+}
+
+export interface ResolvedComponentEntry<T> {
+  ref: string
+  name: string | null
+  target: T | undefined
+  missing: boolean
+  cyclic: boolean
+  mediaType: string | null
+  schema: SchemaObject | undefined
+  example: unknown
+  linkedSchemaName: string | null
+  linkedSchema: SchemaObject | undefined
+  linkedSchemaDangling: boolean
+  linkedSchemaExample: unknown
+}
+
+function resolveComponentWithContent<T extends { $ref?: string; content?: Record<string, MediaTypeObject> }>(
+  doc: OpenApiDocument,
+  ref: string,
+  section: 'responses' | 'requestBodies',
+  prefix: string,
+): ResolvedComponentEntry<T> {
+  const initialName = parseComponentRef(ref, prefix)
+  const empty: ResolvedComponentEntry<T> = {
+    ref,
+    name: initialName,
+    target: undefined,
+    missing: false,
+    cyclic: false,
+    mediaType: null,
+    schema: undefined,
+    example: undefined,
+    linkedSchemaName: null,
+    linkedSchema: undefined,
+    linkedSchemaDangling: false,
+    linkedSchemaExample: undefined,
+  }
+
+  if (initialName === null) {
+    return empty
+  }
+
+  const rawMap = isPlainRecord(doc.components) ? doc.components[section] : undefined
+  const map = isPlainRecord(rawMap) ? rawMap : undefined
+
+  const visited = new Set<string>([initialName])
+  let currentName = initialName
+  let target: T | undefined
+
+  while (true) {
+    const rawEntry = map?.[currentName]
+    if (!isPlainRecord(rawEntry)) {
+      return { ...empty, missing: true }
+    }
+    const entry = rawEntry as T
+    if (typeof entry.$ref === 'string') {
+      const nextName = parseComponentRef(entry.$ref, prefix)
+      if (nextName === null) {
+        return empty
+      }
+      if (visited.has(nextName)) {
+        return { ...empty, cyclic: true }
+      }
+      visited.add(nextName)
+      currentName = nextName
+      continue
+    }
+    target = entry
+    break
+  }
+
+  const content = isPlainRecord(target.content) ? target.content : undefined
+  const hasContent = Boolean(content && Object.keys(content).length > 0)
+  const mediaType = hasContent ? getPrimaryMediaType(content) : null
+  const mediaObj =
+    mediaType && content && isPlainRecord(content[mediaType])
+      ? (content[mediaType] as MediaTypeObject)
+      : undefined
+  const schema = isPlainRecord(mediaObj?.schema) ? (mediaObj.schema as SchemaObject) : undefined
+  const example =
+    mediaObj && mediaObj.example !== undefined
+      ? mediaObj.example
+      : Array.isArray(schema?.examples) && schema.examples.length > 0
+        ? schema.examples[0]
+        : schema?.example
+
+  const linkedSchemaName = parseSchemaRef(schema?.$ref)
+  const rawLinkedSchema =
+    linkedSchemaName !== null && isPlainRecord(doc.components?.schemas)
+      ? doc.components.schemas[linkedSchemaName]
+      : undefined
+  const linkedSchema = isPlainRecord(rawLinkedSchema)
+    ? (rawLinkedSchema as SchemaObject)
+    : undefined
+  const linkedSchemaDangling = linkedSchemaName !== null && !linkedSchema
+  const linkedSchemaExample =
+    Array.isArray(linkedSchema?.examples) && linkedSchema.examples.length > 0
+      ? linkedSchema.examples[0]
+      : linkedSchema?.example
+
+  return {
+    ref,
+    name: initialName,
+    target,
+    missing: false,
+    cyclic: false,
+    mediaType,
+    schema,
+    example,
+    linkedSchemaName,
+    linkedSchema,
+    linkedSchemaDangling,
+    linkedSchemaExample,
+  }
+}
+
+export function resolveComponentResponse(
+  doc: OpenApiDocument,
+  ref: string,
+): ResolvedComponentEntry<ResponseObject> {
+  return resolveComponentWithContent<ResponseObject>(doc, ref, 'responses', RESPONSE_REF_PREFIX)
+}
+
+export function resolveComponentRequestBody(
+  doc: OpenApiDocument,
+  ref: string,
+): ResolvedComponentEntry<RequestBodyObject> {
+  return resolveComponentWithContent<RequestBodyObject>(
+    doc,
+    ref,
+    'requestBodies',
+    REQUEST_BODY_REF_PREFIX,
+  )
 }
 
 export function isDanglingSchemaRef(

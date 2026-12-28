@@ -55,6 +55,13 @@ test('exports authored OpenAPI 3.1 draft as YAML and JSON via preview, copy, and
   await page.getByLabel('Operation summary').fill('Create user')
   await page.getByLabel('Operation summary').blur()
 
+  await requestCol
+    .getByRole('button', { name: 'Request body schema drop zone', exact: true })
+    .click()
+  await page
+    .getByRole('menu', { name: 'Templates for Request body schema drop zone' })
+    .getByRole('menuitem', { name: 'Custom YAML / JSON body' })
+    .click()
   const reqYaml = requestCol.getByLabel('Request body YAML schema', { exact: true })
   await reqYaml.fill('name: Ada\nage: 28')
   await reqYaml.blur()
@@ -77,13 +84,25 @@ test('exports authored OpenAPI 3.1 draft as YAML and JSON via preview, copy, and
   await page.getByRole('button', { name: 'Back to /users/{id}' }).click()
   const responsesCol = page.getByRole('region', { name: 'Responses column' })
   await responsesCol
-    .getByLabel('Pick template for Response 200 body schema drop zone')
-    .selectOption('User')
+    .getByRole('button', { name: 'Response 200 body schema drop zone', exact: true })
+    .click()
+  await page
+    .getByRole('menu', { name: 'Templates for Response 200 body schema drop zone' })
+    .getByRole('menuitem', { name: /^User\b/ })
+    .click()
 
-  await responsesCol.getByRole('button', { name: 'Add 404 response' }).click()
+  await responsesCol.getByRole('button', { name: 'Add response' }).click()
+  const status201Input = responsesCol.getByLabel('Status code 201', { exact: true })
+  await status201Input.fill('404')
+  await status201Input.press('Enter')
+
   await responsesCol
-    .getByLabel('Pick template for Response 404 body schema drop zone')
-    .selectOption('Ghost')
+    .getByRole('button', { name: 'Response 404 body schema drop zone', exact: true })
+    .click()
+  await page
+    .getByRole('menu', { name: 'Templates for Response 404 body schema drop zone' })
+    .getByRole('menuitem', { name: /^Ghost\b/ })
+    .click()
 
   await page.getByRole('button', { name: 'Delete template Ghost' }).click()
 

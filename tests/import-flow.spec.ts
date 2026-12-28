@@ -129,12 +129,21 @@ components:
   const responsesCol = page.getByRole('region', { name: 'Responses column' })
   await expect(responsesCol).toContainText('#/components/schemas/User')
   await expect(responsesCol).toContainText('name: Ada')
-  await expect(responsesCol).toContainText('$ref: #/components/responses/NotFound')
+  const res404 = responsesCol.getByRole('article', { name: 'Response 404' })
+  await expect(res404).toContainText('NotFound')
+  await expect(res404).toContainText('Resource not found')
+  await expect(res404).toContainText('$ref: #/components/responses/NotFound')
 
-  // Switch to POST and observe referenced requestBody preserved cleanly
+  // Switch to POST and observe referenced requestBody resolved with its linked User template & Edit jump
   const methodCol = page.getByRole('region', { name: 'Method column' })
   await methodCol.getByRole('button', { name: /post\s+Update user/i }).click()
+  await expect(requestCol).toContainText('UpdateUser')
   await expect(requestCol).toContainText('$ref: #/components/requestBodies/UpdateUser')
+  await expect(requestCol).toContainText('User')
+  await expect(requestCol).toContainText('name: Ada')
+  await requestCol.getByRole('button', { name: 'Edit' }).click()
+  await expect(page.getByRole('region', { name: 'Template editor for User' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back to /api/v1/users/{id}' }).click()
 
   // Single Undo restores previous working draft and /hello; Redo brings back Archive API
   await page.getByRole('button', { name: 'Undo', exact: true }).click()

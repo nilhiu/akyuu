@@ -1,5 +1,8 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Plus, Send, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
+import { ComponentRefPreview } from '@/components/ComponentRefPreview'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { SchemaEditor } from '@/components/SchemaEditor'
 import { Badge } from '@/components/ui/badge'
@@ -12,6 +15,7 @@ import {
   getPrimaryMediaType,
   getSchemaPrimaryType,
   isPlainRecord,
+  resolveComponentRequestBody,
   resolvePathParameters,
   type FieldType,
   type HttpMethod,
@@ -80,18 +84,31 @@ function PathParametersSection({
   if (parameters.length === 0) return null
 
   return (
-    <section className="space-y-2" aria-label="Path parameters">
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <h3 className="text-xs font-semibold text-foreground">Path ({parameters.length})</h3>
+    <section
+      className="space-y-2.5 rounded-[22px] border border-tertiary/35 bg-tertiary-container/30 p-3"
+      aria-label="Path parameters"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <ShapeBadge shape="puffyDiamond" tone="tertiary" size="xs">
+            {'{}'}
+          </ShapeBadge>
+          <h3 className="font-expressive text-xs font-bold text-foreground">
+            Path ({parameters.length})
+          </h3>
+        </div>
         <span className="text-[11px] text-muted-foreground">
           From path · shared across all methods
         </span>
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         {parameters.map((param) => (
-          <div key={param.name} className="rounded-md border border-border bg-card p-2">
+          <div
+            key={param.name}
+            className="rounded-2xl border border-border/80 bg-surface-lowest p-2.5 shadow-2xs"
+          >
             <div className="flex flex-wrap items-center gap-1.5">
-              <code className="inline-flex h-7 min-w-24 flex-1 items-center rounded-md border border-border/80 bg-muted/40 px-2 font-mono text-xs font-medium text-foreground">
+              <code className="inline-flex h-7 min-w-24 flex-1 items-center rounded-full border border-tertiary/30 bg-tertiary-container/50 px-2.5 font-mono text-xs font-semibold text-on-tertiary-container">
                 {`{${param.name}}`}
               </code>
               <select
@@ -102,7 +119,7 @@ function PathParametersSection({
                     schemaType: e.target.value as FieldType,
                   })
                 }
-                className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
+                className="h-7 rounded-full border border-input bg-surface-low px-2.5 text-xs text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
               >
                 {PRIMITIVE_PARAM_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -111,9 +128,9 @@ function PathParametersSection({
                 ))}
               </select>
               <Badge
-                variant="outline"
+                variant="tertiary"
                 title="Path parameters are always required in OpenAPI"
-                className="h-7 px-2 text-[11px] text-muted-foreground"
+                className="h-7 px-2.5 text-[11px]"
               >
                 required
               </Badge>
@@ -122,7 +139,7 @@ function PathParametersSection({
               aria-label={`Path parameter ${param.name} description`}
               value={typeof param.description === 'string' ? param.description : ''}
               placeholder="Description (optional)"
-              className="mt-1.5 h-7 text-xs"
+              className="mt-2 h-7 text-xs"
               onChange={(e) =>
                 updatePathParameter(path, param.name, { description: e.target.value })
               }
@@ -161,7 +178,7 @@ function OperationParameterCard({
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
 
   return (
-    <div className="rounded-md border border-border bg-card p-2">
+    <div className="rounded-2xl border border-border/80 bg-surface-lowest p-2.5 shadow-2xs">
       <div className="flex flex-wrap items-center gap-1.5">
         <Input
           aria-label={`${singularLabel} ${position} name`}
@@ -172,7 +189,7 @@ function OperationParameterCard({
           onBlur={flushTypingBatch}
         />
         {locationBadge && (
-          <Badge variant="secondary" className="h-7 px-2 font-mono text-[11px]">
+          <Badge variant="tonal" className="h-7 px-2.5 font-mono text-[11px]">
             {locationBadge}
           </Badge>
         )}
@@ -184,7 +201,7 @@ function OperationParameterCard({
               schemaType: e.target.value as FieldType,
             })
           }
-          className="h-7 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:border-ring"
+          className="h-7 rounded-full border border-input bg-surface-low px-2.5 text-xs text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
         >
           {PRIMITIVE_PARAM_TYPES.map((t) => (
             <option key={t} value={t}>
@@ -192,7 +209,7 @@ function OperationParameterCard({
             </option>
           ))}
         </select>
-        <label className="flex cursor-pointer items-center gap-1 px-1 text-[11px] text-muted-foreground select-none">
+        <label className="flex cursor-pointer items-center gap-1 rounded-full bg-surface-low px-2 py-1 text-[11px] font-medium text-muted-foreground select-none">
           <input
             type="checkbox"
             aria-label={`${singularLabel} ${position} required`}
@@ -209,7 +226,7 @@ function OperationParameterCard({
           variant="ghost"
           size="icon-xs"
           aria-label={`Remove ${removeKindLabel} ${param.name || position}`}
-          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
           onClick={() => removeParameter(path, method, index)}
         >
           <Trash2 className="size-3" />
@@ -219,7 +236,7 @@ function OperationParameterCard({
         aria-label={`${singularLabel} ${position} description`}
         value={typeof param.description === 'string' ? param.description : ''}
         placeholder="Description (optional)"
-        className="mt-1.5 h-7 text-xs"
+        className="mt-2 h-7 text-xs"
         onChange={(e) => updateParameter(path, method, index, { description: e.target.value })}
         onBlur={flushTypingBatch}
       />
@@ -236,7 +253,8 @@ export function RequestColumn({
   method: HttpMethod | null
   isDraggingTemplate: boolean
 }) {
-  const rawPathItem = useDraftStore((s) => s.doc.paths[path])
+  const doc = useDraftStore((s) => s.doc)
+  const rawPathItem = doc.paths[path]
   const pathItem = isPlainRecord(rawPathItem) ? rawPathItem : undefined
   const rawOp = method ? pathItem?.[method] : undefined
   const op = isPlainRecord(rawOp) ? rawOp : undefined
@@ -246,6 +264,7 @@ export function RequestColumn({
   const renameRequestMediaType = useDraftStore((s) => s.renameRequestMediaType)
   const removeRequestBody = useDraftStore((s) => s.removeRequestBody)
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+  const [clearNonce, setClearNonce] = useState(0)
 
   const pathParameters = resolvePathParameters(path, pathItem)
 
@@ -253,24 +272,32 @@ export function RequestColumn({
     return (
       <section
         aria-label="Request column"
-        className="flex min-h-0 flex-col border-b border-border bg-background lg:border-r lg:border-b-0"
+        className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
       >
-        <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
-          <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            Request
-          </h2>
+        <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-surface-low/80 px-3.5 py-2">
+          <div className="flex items-center gap-2">
+            <ShapeBadge shape="cookie9" tone="secondary" size="md" interactive>
+              <Send className="size-3.5" aria-hidden="true" />
+            </ShapeBadge>
+            <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
+              Request
+            </h2>
+          </div>
         </header>
         {pathParameters.length > 0 ? (
-          <div className="flex-1 space-y-5 overflow-y-auto p-3">
+          <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
             <PathParametersSection path={path} parameters={pathParameters} />
-            <p className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+            <p className="rounded-[20px] border border-dashed border-secondary/45 bg-surface-low/55 p-4 text-center text-xs text-muted-foreground">
               Select or add an HTTP method to define query, header, or cookie parameters and request
               body.
             </p>
           </div>
         ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-center text-xs text-muted-foreground">
-            Select or add an HTTP method to define its request.
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+            <ShapeBadge shape="cookie9" tone="secondary" size="lg">
+              <Send className="size-4" />
+            </ShapeBadge>
+            <p>Select or add an HTTP method to define its request.</p>
           </div>
         )}
       </section>
@@ -303,67 +330,78 @@ export function RequestColumn({
   return (
     <section
       aria-label="Request column"
-      className="flex min-h-0 flex-col border-b border-border bg-background lg:border-r lg:border-b-0"
+      className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
     >
-      <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
+      <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-surface-low/80 px-3.5 py-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <ShapeBadge shape="cookie9" tone="secondary" size="md" interactive>
+            <Send className="size-3.5" aria-hidden="true" />
+          </ShapeBadge>
+          <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
             Request
           </h2>
           <MethodBadge method={method} compact />
         </div>
       </header>
 
-      <div className="flex-1 space-y-4 overflow-y-auto p-3">
-        {/* Parameters grouped by kind: Path (when present), Query, Headers, Cookies */}
-        <div className="divide-y divide-border/60">
+      <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+        {/* Parameters: Path (when present) + compact add bar + active Query / Headers / Cookies */}
+        <div className="space-y-2.5">
           {pathParameters.length > 0 && (
-            <div className="py-2.5 first:pt-0 last:pb-0">
-              <PathParametersSection path={path} parameters={pathParameters} />
-            </div>
+            <PathParametersSection path={path} parameters={pathParameters} />
           )}
+
+          <div
+            role="group"
+            aria-label="Add parameters"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-border/65 bg-surface-low/65 px-3 py-2"
+          >
+            <span className="font-expressive text-xs font-bold text-foreground">Parameters</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {OPERATION_PARAMETER_SECTIONS.map((section) => (
+                <Button
+                  key={section.location}
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  aria-label={section.addAriaLabel}
+                  onClick={() => addParameter(path, method, section.location)}
+                >
+                  <Plus className="size-3" />
+                  {section.buttonText}
+                </Button>
+              ))}
+            </div>
+          </div>
 
           {OPERATION_PARAMETER_SECTIONS.map((section) => {
             const items = byLocation[section.location]
+            if (items.length === 0) return null
             return (
               <section
                 key={section.location}
                 aria-label={section.sectionLabel}
-                className="space-y-2 py-2.5 first:pt-0 last:pb-0"
+                className="space-y-2 rounded-[20px] border border-border/65 bg-surface-low/65 p-3"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-foreground">
-                    {section.heading} ({items.length})
-                  </h3>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    aria-label={section.addAriaLabel}
-                    onClick={() => addParameter(path, method, section.location)}
-                  >
-                    <Plus className="size-3" />
-                    {section.buttonText}
-                  </Button>
-                </div>
+                <h3 className="font-expressive text-xs font-bold text-foreground">
+                  {section.heading} ({items.length})
+                </h3>
 
-                {items.length > 0 && (
-                  <div className="space-y-1.5">
-                    {items.map(({ param, index }, pos) => (
-                      <OperationParameterCard
-                        key={index}
-                        path={path}
-                        method={method}
-                        param={param}
-                        index={index}
-                        position={pos + 1}
-                        singularLabel={section.singularLabel}
-                        removeKindLabel={`${section.location} parameter`}
-                        namePlaceholder={section.namePlaceholder}
-                      />
-                    ))}
-                  </div>
-                )}
+                <div className="space-y-2">
+                  {items.map(({ param, index }, pos) => (
+                    <OperationParameterCard
+                      key={index}
+                      path={path}
+                      method={method}
+                      param={param}
+                      index={index}
+                      position={pos + 1}
+                      singularLabel={section.singularLabel}
+                      removeKindLabel={`${section.location} parameter`}
+                      namePlaceholder={section.namePlaceholder}
+                    />
+                  ))}
+                </div>
               </section>
             )
           })}
@@ -371,17 +409,17 @@ export function RequestColumn({
           {otherParams.length > 0 && (
             <section
               aria-label="Other parameters"
-              className="space-y-2 py-2.5 first:pt-0 last:pb-0"
+              className="space-y-2 rounded-[20px] border border-border/65 bg-surface-low/65 p-3"
             >
-              <h3 className="text-xs font-semibold text-foreground">
+              <h3 className="font-expressive text-xs font-bold text-foreground">
                 Other parameters ({otherParams.length})
               </h3>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {otherParams.map(({ param, index }, pos) =>
                   param.$ref ? (
                     <div
                       key={index}
-                      className="flex items-center justify-between gap-2 rounded-md border border-border bg-card p-2"
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-surface-lowest p-2.5"
                     >
                       <code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                         $ref: {param.$ref}
@@ -391,7 +429,7 @@ export function RequestColumn({
                         variant="ghost"
                         size="icon-xs"
                         aria-label={`Remove referenced parameter ${param.$ref}`}
-                        className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        className="shrink-0 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                         onClick={() => removeParameter(path, method, index)}
                       >
                         <Trash2 className="size-3" />
@@ -420,13 +458,13 @@ export function RequestColumn({
         </div>
 
         {/* Request Body */}
-        <div className="space-y-2.5 border-t border-border pt-4">
+        <div className="space-y-2.5 rounded-[22px] border border-border/70 bg-surface-low/60 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-foreground">Request Body</h3>
+            <h3 className="font-expressive text-xs font-bold text-foreground">Request Body</h3>
             {hasBody && (
               <div className="flex items-center gap-2">
                 {!requestBodyRef && (
-                  <label className="flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground select-none">
+                  <label className="flex cursor-pointer items-center gap-1 rounded-full bg-surface-lowest px-2 py-0.5 text-[11px] font-medium text-muted-foreground select-none">
                     <input
                       type="checkbox"
                       aria-label="Request body required"
@@ -443,8 +481,11 @@ export function RequestColumn({
                   type="button"
                   variant="ghost"
                   size="xs"
-                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => removeRequestBody(path, method)}
+                  className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
+                  onClick={() => {
+                    removeRequestBody(path, method)
+                    setClearNonce((n) => n + 1)
+                  }}
                 >
                   <Trash2 className="size-3" />
                   Clear body
@@ -454,12 +495,11 @@ export function RequestColumn({
           </div>
 
           {requestBodyRef ? (
-            <div className="rounded-lg border border-border bg-muted/30 p-3">
-              <p className="truncate font-mono text-xs text-foreground">$ref: {requestBodyRef}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Referenced request body preserved as-is on export. Clear body to replace it inline.
-              </p>
-            </div>
+            <ComponentRefPreview
+              resolved={resolveComponentRequestBody(doc, requestBodyRef)}
+              sectionLabel="requestBodies"
+              preservedNote="Shared request body · preserved as-is on export. Clear body to replace it inline."
+            />
           ) : (
             <>
               {hasBody && (
@@ -487,6 +527,7 @@ export function RequestColumn({
               )}
 
               <SchemaEditor
+                key={clearNonce}
                 owner={{ kind: 'request', path, method, mediaType }}
                 isDraggingTemplate={isDraggingTemplate}
                 allowRootRef

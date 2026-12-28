@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { cn } from 'cn'
-import { AlertTriangle, Check, Copy, Download, X } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Download, Upload, X } from 'lucide-react'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -121,16 +122,19 @@ export function ExportDialog({
           onClose()
         }
       }}
-      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40"
+      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/45 backdrop:backdrop-blur-[2px]"
     >
       <div className="flex max-h-[85vh] flex-col">
         {/* Header */}
-        <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 id={titleId} className="text-sm font-semibold tracking-tight">
+        <header className="flex items-center justify-between gap-3 border-b border-border/70 bg-surface-low/75 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ShapeBadge shape="cookie12" tone="primary" size="md" interactive>
+              <Upload className="size-3.5" aria-hidden="true" />
+            </ShapeBadge>
+            <h2 id={titleId} className="font-expressive text-base font-extrabold tracking-tight">
               Export OpenAPI
             </h2>
-            <Badge variant="outline" className="font-mono text-[10px]">
+            <Badge variant="sleeve" className="font-mono text-[10px]">
               OpenAPI {doc.openapi}
             </Badge>
           </div>
@@ -147,12 +151,9 @@ export function ExportDialog({
         </header>
 
         {/* Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-4 py-2.5">
-          <div
-            role="group"
-            aria-label="Export format"
-            className="inline-flex rounded-lg border border-border bg-muted p-0.5"
-          >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface-low/45 px-5 py-3">
+          {/* M3 Expressive Connected Button Group for format */}
+          <div data-slot="button-group" role="group" aria-label="Export format">
             {(['yaml', 'json'] as const).map((option) => {
               const active = format === option
               return (
@@ -162,10 +163,10 @@ export function ExportDialog({
                   aria-pressed={active}
                   onClick={() => handleFormatChange(option)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                    'm3-morph-button font-expressive h-8 px-3.5 text-xs font-bold uppercase outline-none focus-visible:ring-3 focus-visible:ring-ring/45',
                     active
-                      ? 'bg-background text-foreground shadow-xs ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground',
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'bg-primary-container/65 text-on-primary-container hover:bg-primary-container',
                   )}
                 >
                   {option}
@@ -174,10 +175,10 @@ export function ExportDialog({
             })}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant={copied ? 'secondary' : 'outline'}
               size="sm"
               disabled={!outcome.ok}
               onClick={handleCopy}
@@ -199,13 +200,13 @@ export function ExportDialog({
         </div>
 
         {/* Preview body */}
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden p-5">
           {copyNotice && (
             <p
               role="status"
-              className="flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50/80 px-2.5 py-1.5 text-xs text-amber-950"
+              className="flex items-center gap-2 rounded-2xl border border-sleeve/50 bg-sleeve-container px-3 py-2 text-xs text-on-sleeve-container"
             >
-              <AlertTriangle className="size-3.5 shrink-0 text-amber-700" />
+              <AlertTriangle className="size-3.5 shrink-0" />
               <span>{copyNotice}</span>
             </p>
           )}
@@ -218,16 +219,16 @@ export function ExportDialog({
               wrap="off"
               aria-label="Exported OpenAPI specification"
               value={outcome.spec.content}
-              className="h-[52vh] min-h-64 w-full resize-none overflow-auto rounded-lg border border-border bg-muted/25 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+              className="h-[52vh] min-h-64 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
             />
           ) : (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+              className="flex items-start gap-2.5 rounded-[20px] border border-destructive/45 bg-destructive-container p-3.5 text-xs text-on-destructive-container"
             >
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div>
-                <p className="font-medium">Could not serialize specification</p>
+                <p className="font-semibold">Could not serialize specification</p>
                 <p className="mt-0.5 font-mono text-[11px]">{outcome.error}</p>
               </div>
             </div>
@@ -235,7 +236,7 @@ export function ExportDialog({
         </div>
 
         {/* Footer */}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-2.5">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-surface-low/55 px-5 py-3">
           <span className="truncate font-mono text-xs text-muted-foreground">
             {outcome.ok
               ? `${outcome.spec.filename} · ${lineCount} ${lineCount === 1 ? 'line' : 'lines'}`

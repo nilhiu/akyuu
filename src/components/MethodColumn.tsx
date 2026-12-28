@@ -1,5 +1,6 @@
 import { cn } from 'cn'
-import { Plus, Trash2 } from 'lucide-react'
+import { Layers, Plus, Trash2 } from 'lucide-react'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -29,22 +30,32 @@ export function MethodColumn({
   return (
     <section
       aria-label="Method column"
-      className="flex min-h-0 flex-col border-b border-border bg-background lg:border-r lg:border-b-0"
+      className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
     >
-      <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1">
-        <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          Method
-        </h2>
-        <span className="text-xs text-muted-foreground">{activeMethods.length}</span>
+      <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-surface-low/80 px-3.5 py-2">
+        <div className="flex items-center gap-2">
+          <ShapeBadge shape="arch" tone="primary" size="md" interactive>
+            <Layers className="size-3.5" aria-hidden="true" />
+          </ShapeBadge>
+          <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
+            Method
+          </h2>
+        </div>
+        <ShapeBadge shape="cookie6" tone="primary" size="sm">
+          {activeMethods.length}
+        </ShapeBadge>
       </header>
 
-      <div className="flex-1 space-y-4 overflow-y-auto p-3">
+      <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
         {activeMethods.length === 0 ? (
-          <p className="rounded-md border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
-            No methods on this path yet. Add one below.
-          </p>
+          <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-primary/40 bg-surface-low/60 p-4 text-center text-xs text-muted-foreground">
+            <ShapeBadge shape="arch" tone="primary" size="sm">
+              <Layers className="size-3" />
+            </ShapeBadge>
+            <p>No methods on this path yet. Add one below.</p>
+          </div>
         ) : (
-          <div role="list" className="space-y-1.5">
+          <div role="list" className="space-y-2">
             {activeMethods.map((method) => {
               const op = pathItem?.[method]
               const isSelected = method === selectedMethod
@@ -53,10 +64,10 @@ export function MethodColumn({
                   key={method}
                   role="listitem"
                   className={cn(
-                    'flex items-center justify-between gap-1.5 rounded-md border px-2 py-1.5 transition-colors',
+                    'm3-morph-card flex items-center justify-between gap-1.5 border px-2.5 py-2',
                     isSelected
-                      ? 'border-ring bg-accent text-accent-foreground'
-                      : 'border-border bg-card hover:bg-muted/40',
+                      ? 'rounded-[22px] border-primary/45 bg-primary-container/80 text-on-primary-container shadow-xs'
+                      : 'rounded-[15px] border-border/75 bg-surface-low/55 hover:rounded-[20px] hover:border-primary/30 hover:bg-surface-low',
                   )}
                 >
                   <button
@@ -65,7 +76,14 @@ export function MethodColumn({
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
                     <MethodBadge method={method} />
-                    <span className="truncate text-xs text-muted-foreground">
+                    <span
+                      className={cn(
+                        'truncate text-xs',
+                        isSelected
+                          ? 'font-medium text-on-primary-container/90'
+                          : 'text-muted-foreground',
+                      )}
+                    >
                       {typeof op?.summary === 'string' && op.summary
                         ? op.summary
                         : 'Untitled operation'}
@@ -76,7 +94,7 @@ export function MethodColumn({
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`Remove ${method.toUpperCase()} method`}
-                    className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    className="shrink-0 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                     onClick={() => deleteMethod(path, method)}
                   >
                     <Trash2 className="size-3" />
@@ -88,9 +106,11 @@ export function MethodColumn({
         )}
 
         {unusedMethods.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-medium text-muted-foreground">Add method</p>
-            <div className="flex flex-wrap gap-1">
+          <div className="space-y-2 rounded-[20px] border border-border/60 bg-surface-low/65 p-3">
+            <p className="font-expressive text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+              Add method
+            </p>
+            <div className="flex flex-wrap gap-1.5">
               {unusedMethods.map((method) => (
                 <Button
                   key={method}
@@ -110,10 +130,12 @@ export function MethodColumn({
         )}
 
         {selectedMethod && activeOp && (
-          <div className="space-y-2.5 border-t border-border pt-3">
+          <div className="space-y-3 rounded-[22px] border border-border/65 bg-surface-low/65 p-3">
             <div className="flex items-center gap-2">
               <MethodBadge method={selectedMethod} />
-              <span className="text-xs font-medium">Operation details</span>
+              <span className="font-expressive text-xs font-bold text-foreground">
+                Operation details
+              </span>
             </div>
 
             <label className="block space-y-1">
@@ -154,7 +176,7 @@ export function MethodColumn({
                   updateOperationMeta(path, selectedMethod, { description: e.target.value })
                 }
                 onBlur={flushTypingBatch}
-                className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+                className="w-full rounded-[18px] border border-code-border bg-code-surface px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/75 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
               />
             </label>
           </div>

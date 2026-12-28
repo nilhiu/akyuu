@@ -1,14 +1,22 @@
-import { useMemo, useState, type KeyboardEvent } from 'react'
-import { flushSync } from 'react-dom'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { createPortal, flushSync } from 'react-dom'
 import { useDroppable } from '@dnd-kit/react'
 import { cn } from 'cn'
 import {
   AlertTriangle,
+  Braces,
+  ChevronDown,
+  FileCode2,
   Link2,
   Pencil,
+  Plus,
   RotateCcw,
   Unlink,
+  X,
 } from 'lucide-react'
+import { ExpandableYamlPreview } from '@/components/ExpandableYamlPreview'
+import { ShapeBadge } from '@/components/ExpressiveShape'
+import { HelpTooltip } from '@/components/HelpTooltip'
 import {
   TEMPLATE_DRAG_TYPE,
   ownerKey,
@@ -27,7 +35,11 @@ import {
   type SchemaObject,
   type SchemaOwner,
 } from '@/lib/openapi'
-import { applyYamlTabIndent, schemaToExampleYaml } from '@/lib/schemaYaml'
+import {
+  applyYamlTabIndent,
+  describeSchemaBrief,
+  schemaToExampleYaml,
+} from '@/lib/schemaYaml'
 import { draftStore, useDraftStore } from '@/lib/store'
 
 const YAML_PLACEHOLDER = `id: 1
@@ -50,6 +62,40 @@ function yamlDropLabel(owner: SchemaOwner): string {
   return `Template ${owner.name} YAML drop zone`
 }
 
+interface PickerMenuPosition {
+  left: number
+  width: number
+  top?: number
+  bottom?: number
+  maxHeight: number
+}
+
+function computePickerMenuPosition(anchor: HTMLElement): PickerMenuPosition {
+  const rect = anchor.getBoundingClientRect()
+  const gap = 6
+  const margin = 12
+  const spaceBelow = window.innerHeight - rect.bottom - gap - margin
+  const spaceAbove = rect.top - gap - margin
+  const openUpward = spaceBelow < 260 && spaceAbove > spaceBelow
+  const width = Math.min(rect.width, window.innerWidth - margin * 2)
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))
+
+  if (openUpward) {
+    return {
+      left,
+      width,
+      bottom: window.innerHeight - rect.top + gap,
+      maxHeight: Math.min(340, Math.max(140, spaceAbove)),
+    }
+  }
+  return {
+    left,
+    width,
+    top: rect.bottom + gap,
+    maxHeight: Math.min(340, Math.max(140, spaceBelow)),
+  }
+}
+
 export function SchemaEditor({
   owner,
   isDraggingTemplate,
@@ -63,7 +109,7 @@ export function SchemaEditor({
 }) {
   const doc = useDraftStore((s) => s.doc)
   const applySchemaYaml = useDraftStore((s) => s.applySchemaYaml)
-  const insertSchemaRefField = useDraftStore((s) => s.insertSchemaRefField)
+  const addTemplate = useDraftStore((s) => s.addTemplate)
   const linkSchemaRef = useDraftStore((s) => s.linkSchemaRef)
   const detachSchemaRef = useDraftStore((s) => s.detachSchemaRef)
   const clearSchemaRef = useDraftStore((s) => s.clearSchemaRef)
@@ -83,6 +129,13 @@ export function SchemaEditor({
     syncedSchema: SchemaObject | undefined
     syncedExample: unknown
   } | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerPosition, setPickerPosition] = useState<PickerMenuPosition | null>(null)
+  const [customOpenOwnerId, setCustomOpenOwnerId] = useState<string | null>(null)
+  const [showSchemaPreview, setShowSchemaPreview] = useState(false)
+  const pickerContainerRef = useRef<HTMLDivElement>(null)
+  const pickerMenuRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const isLocalCurrent =
     localEdit !== null &&
@@ -92,6 +145,71 @@ export function SchemaEditor({
 
   const displayText = isLocalCurrent ? localEdit.text : externalYaml
   const parseError = isLocalCurrent ? localEdit.error : null
+
+  const hasStoredBody = Boolean(schema || example !== undefined)
+  const hasLiveLocalEdit = isLocalCurrent && (localEdit.text.length > 0 || localEdit.error !== null)
+  const isCustomEditorExpanded =
+    !allowRootRef || hasStoredBody || hasLiveLocalEdit || customOpenOwnerId === ownerId
+
+  const isPickerOpen = pickerOpen && !isDraggingTemplate && pickerPosition !== null
+
+  useEffect(() => {
+    if (!isPickerOpen) return
+
+    const syncPosition = () => {
+      const anchor = pickerContainerRef.current
+      if (!anchor) return
+      const rect = anchor.getBoundingClientRect()
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        setPickerOpen(false)
+        return
+      }
+      setPickerPosition(computePickerMenuPosition(anchor))
+    }
+
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPickerOpen(false)
+      }
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (
+        target &&
+        (pickerContainerRef.current?.contains(target) || pickerMenuRef.current?.contains(target))
+      ) {
+        return
+      }
+      setPickerOpen(false)
+    }
+    const onScroll = (event: Event) => {
+      const target = event.target as Node | null
+      if (target && pickerMenuRef.current?.contains(target)) return
+      syncPosition()
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', syncPosition)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', syncPosition)
+    }
+  }, [isPickerOpen])
+
+  const togglePicker = () => {
+    if (isPickerOpen) {
+      setPickerOpen(false)
+      return
+    }
+    const anchor = pickerContainerRef.current
+    if (!anchor) return
+    setPickerPosition(computePickerMenuPosition(anchor))
+    setPickerOpen(true)
+  }
 
   const bodyDropData: CanvasDropData = {
     kind: 'schema-body',
@@ -112,12 +230,12 @@ export function SchemaEditor({
   const { ref: yamlDropRef, isDropTarget: isYamlDropTarget } = useDroppable({
     id: `yaml:${ownerId}`,
     accept: TEMPLATE_DRAG_TYPE,
-    disabled: Boolean(allowRootRef && schema?.$ref),
-    collisionPriority: 3,
+    disabled: Boolean(allowRootRef && (schema?.$ref || !isCustomEditorExpanded)),
+    collisionPriority: 2,
     data: yamlDropData,
   })
 
-  const templateNames = getTemplateEntries(doc).map(([name]) => name)
+  const templateEntries = getTemplateEntries(doc)
   const linkedRefName = parseSchemaRef(schema?.$ref)
   const dangling = isDanglingSchemaRef(doc, schema)
   const rawLinkedTemplate = linkedRefName ? doc.components?.schemas?.[linkedRefName] : undefined
@@ -171,37 +289,52 @@ export function SchemaEditor({
     }
   }
 
+  const openCustomEditor = () => {
+    flushSync(() => {
+      setPickerOpen(false)
+      setCustomOpenOwnerId(ownerId)
+    })
+    textareaRef.current?.focus()
+  }
+
   if (allowRootRef && schema?.$ref) {
     return (
       <div
         ref={bodyDropRef}
         aria-label={dropZoneLabel}
         className={cn(
-          'rounded-lg border p-3 transition-colors',
+          'm3-morph-card rounded-[22px] border p-3.5',
           isBodyDropTarget
-            ? 'border-primary bg-primary/10 ring-2 ring-primary/25'
+            ? 'rounded-[28px] border-primary bg-primary-container/65 ring-2 ring-primary/35'
             : dangling
-              ? 'border-amber-300 bg-amber-50/70'
-              : 'border-border bg-muted/30',
+              ? 'border-sleeve/60 bg-sleeve-container/45'
+              : 'border-tertiary/35 bg-tertiary-container/30',
         )}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-start gap-2">
+            <ShapeBadge
+              shape={isBodyDropTarget ? 'softBurst' : dangling ? 'softBurst' : 'clover8'}
+              tone={isBodyDropTarget ? 'primary' : dangling ? 'sleeve' : 'tertiary'}
+              size="sm"
+              interactive
+            >
               {dangling ? (
-                <AlertTriangle className="size-3.5 shrink-0 text-amber-700" />
+                <AlertTriangle className="size-3" />
               ) : (
-                <Link2 className="size-3.5 shrink-0 text-primary" />
+                <Link2 className="size-3" />
               )}
-              <span className="truncate font-mono text-xs font-semibold">
+            </ShapeBadge>
+            <div className="min-w-0">
+              <p className="truncate font-mono text-xs font-bold text-foreground">
                 {dangling
                   ? `Missing template: ${linkedRefName ?? schema.$ref}`
                   : (linkedRefName ?? schema.$ref)}
-              </span>
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] break-all text-muted-foreground">
+                $ref: {schema.$ref}
+              </p>
             </div>
-            <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-              $ref: {schema.$ref}
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
@@ -242,7 +375,10 @@ export function SchemaEditor({
               type="button"
               variant="ghost"
               size="xs"
-              onClick={() => clearSchemaRef(owner)}
+              onClick={() => {
+                setCustomOpenOwnerId(null)
+                clearSchemaRef(owner)
+              }}
             >
               <Unlink className="size-3" />
               Clear
@@ -251,15 +387,7 @@ export function SchemaEditor({
         </div>
 
         {linkedTemplate && (
-          <div className="mt-2.5 rounded-md border border-border/70 bg-background/80 p-2">
-            {linkedPreviewYaml.length === 0 ? (
-              <p className="text-[11px] text-muted-foreground">Template has no schema yet.</p>
-            ) : (
-              <pre className="max-h-40 overflow-auto font-mono text-[11px] leading-relaxed text-foreground">
-                {linkedPreviewYaml}
-              </pre>
-            )}
-          </div>
+          <ExpandableYamlPreview yaml={linkedPreviewYaml} className="mt-2.5" />
         )}
 
         <p className="mt-2 text-[11px] text-muted-foreground">
@@ -274,119 +402,266 @@ export function SchemaEditor({
   const schemaJsonPreview = schema ? JSON.stringify(schema, null, 2) : null
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       {allowRootRef && (
-        <div
-          ref={bodyDropRef}
-          aria-label={dropZoneLabel}
-          className={cn(
-            'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-xs transition-colors',
-            isBodyDropTarget
-              ? 'border-primary bg-primary/10 text-foreground ring-2 ring-primary/25'
-              : isDraggingTemplate
-                ? 'border-primary/70 bg-primary/5 text-foreground'
-                : 'border-border bg-muted/20 text-muted-foreground',
-          )}
-        >
-          <span>
-            {isBodyDropTarget
-              ? 'Release to link template ($ref)'
-              : 'Drop a template here to link entire body ($ref)'}
-          </span>
-          {templateNames.length > 0 && (
-            <select
-              aria-label={`Pick template for ${dropZoneLabel}`}
-              value=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  linkSchemaRef(owner, e.target.value)
-                }
-              }}
-              className="h-7 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring"
-            >
-              <option value="">Link template...</option>
-              {templateNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          )}
+        <div ref={pickerContainerRef} className="relative">
+          <button
+            ref={bodyDropRef}
+            type="button"
+            aria-label={dropZoneLabel}
+            aria-haspopup="menu"
+            aria-expanded={isPickerOpen}
+            onClick={togglePicker}
+            className={cn(
+              'm3-morph-card flex w-full items-center justify-between gap-2 rounded-[20px] border-2 border-dashed px-3 py-2 text-left text-xs outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35',
+              isBodyDropTarget
+                ? 'rounded-[26px] border-primary bg-primary-container/70 text-on-primary-container ring-2 ring-primary/35'
+                : isDraggingTemplate
+                  ? 'border-sleeve bg-sleeve-container/50 text-on-sleeve-container'
+                  : isPickerOpen
+                    ? 'border-primary/60 bg-primary-container/35 text-foreground'
+                    : 'border-border bg-surface-lowest/85 text-muted-foreground hover:border-primary/45 hover:bg-primary-container/25 hover:text-foreground',
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <ShapeBadge
+                shape={isBodyDropTarget ? 'softBurst' : isDraggingTemplate ? 'sunny' : 'flower'}
+                tone={isBodyDropTarget ? 'primary' : isDraggingTemplate ? 'sleeve' : 'tertiary'}
+                size="xs"
+                shapeClassName={isBodyDropTarget ? 'rotate-18' : undefined}
+              >
+                <Link2 className="size-2.5" aria-hidden="true" />
+              </ShapeBadge>
+              <span className="truncate font-medium">
+                {isBodyDropTarget
+                  ? 'Release to link template ($ref)'
+                  : isDraggingTemplate
+                    ? 'Drop here to link entire body ($ref)'
+                    : isCustomEditorExpanded
+                      ? 'Drop or click to link a template ($ref)'
+                      : 'Drop a template or click to add a body'}
+              </span>
+            </span>
+            {!isDraggingTemplate && (
+              <ChevronDown
+                aria-hidden="true"
+                className={cn(
+                  'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200',
+                  isPickerOpen && 'rotate-180 text-foreground',
+                )}
+              />
+            )}
+          </button>
+
+          {isPickerOpen &&
+            pickerPosition &&
+            createPortal(
+              <div
+                ref={pickerMenuRef}
+                role="menu"
+                aria-label={`Templates for ${dropZoneLabel}`}
+                style={{
+                  position: 'fixed',
+                  left: pickerPosition.left,
+                  width: pickerPosition.width,
+                  top: pickerPosition.top,
+                  bottom: pickerPosition.bottom,
+                  maxHeight: pickerPosition.maxHeight,
+                }}
+                className="z-50 overflow-y-auto rounded-[20px] border border-border bg-surface-lowest p-1.5 shadow-xl"
+              >
+                <div className="flex flex-col gap-0.5">
+                  {!isCustomEditorExpanded && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={openCustomEditor}
+                      className="flex w-full items-center gap-2 rounded-[14px] px-2.5 py-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-primary-container/60 hover:text-on-primary-container focus-visible:bg-primary-container/60 focus-visible:outline-none"
+                    >
+                      <FileCode2 className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span>Custom YAML / JSON body</span>
+                    </button>
+                  )}
+
+                  {templateEntries.length > 0 && (
+                    <>
+                      {!isCustomEditorExpanded && (
+                        <div className="mt-1 border-t border-border/60 px-2.5 pt-1.5 pb-0.5">
+                          <span className="font-expressive text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+                            Link template ($ref)
+                          </span>
+                        </div>
+                      )}
+                      {templateEntries.map(([name, tplSchema]) => (
+                        <button
+                          key={name}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setCustomOpenOwnerId(null)
+                            linkSchemaRef(owner, name)
+                            setPickerOpen(false)
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-[14px] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-tertiary-container/55 hover:text-on-tertiary-container focus-visible:bg-tertiary-container/55 focus-visible:outline-none"
+                        >
+                          <span className="truncate font-mono font-semibold text-foreground">
+                            {name}
+                          </span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                            {describeSchemaBrief(tplSchema)}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+
+                  <div
+                    className={cn(
+                      (templateEntries.length > 0 || !isCustomEditorExpanded) &&
+                        'mt-1 border-t border-border/60 pt-1',
+                    )}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setPickerOpen(false)
+                        addTemplate()
+                      }}
+                      className="flex w-full items-center gap-1.5 rounded-[14px] px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-low hover:text-foreground focus-visible:bg-surface-low focus-visible:outline-none"
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      New template
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body,
+            )}
         </div>
       )}
 
-      <div
-        ref={yamlDropRef}
-        aria-label={yamlDropLabel(owner)}
-        className={cn(
-          'rounded-lg border p-2 transition-colors',
-          isYamlDropTarget
-            ? 'border-primary bg-primary/10 ring-2 ring-primary/25'
-            : isDraggingTemplate
-              ? 'border-dashed border-ring/80 bg-muted/20'
-              : parseError
-                ? 'border-amber-400 bg-amber-50/40'
-                : 'border-border bg-background',
-        )}
-      >
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-muted-foreground">
-            {isYamlDropTarget
-              ? 'Release to insert $ref field'
-              : 'Write YAML or paste JSON example'}
-          </span>
-          {templateNames.length > 0 && (
-            <select
-              aria-label={`Insert template ref for ${dropZoneLabel}`}
-              value=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  insertSchemaRefField(owner, e.target.value)
-                }
-              }}
-              className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring"
+      {isCustomEditorExpanded && (
+        <div
+          ref={yamlDropRef}
+          aria-label={yamlDropLabel(owner)}
+          className={cn(
+            'm3-morph-card rounded-[22px] border p-2.5',
+            isYamlDropTarget
+              ? 'rounded-[26px] border-primary bg-primary-container/55 ring-2 ring-primary/35'
+              : isDraggingTemplate
+                ? 'border-dashed border-sleeve bg-sleeve-container/35'
+                : parseError
+                  ? 'border-sleeve bg-sleeve-container/35'
+                  : 'border-border/80 bg-surface-lowest',
+          )}
+        >
+          <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {isYamlDropTarget
+                ? 'Release to insert $ref field'
+                : 'Write YAML or paste JSON example'}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {schemaJsonPreview && (
+                <button
+                  type="button"
+                  aria-label="Preview OpenAPI schema"
+                  aria-pressed={showSchemaPreview}
+                  title="Preview OpenAPI schema"
+                  onClick={() => setShowSchemaPreview((prev) => !prev)}
+                  className={cn(
+                    'm3-morph-button inline-flex size-5 items-center justify-center rounded-full border outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40',
+                    showSchemaPreview
+                      ? 'border-primary/50 bg-primary-container text-on-primary-container'
+                      : 'border-border/80 bg-surface-low text-muted-foreground hover:border-primary/40 hover:bg-primary-container/60 hover:text-on-primary-container',
+                  )}
+                >
+                  <Braces className="size-3" aria-hidden="true" />
+                </button>
+              )}
+              <HelpTooltip label="YAML editor shortcuts" align="right">
+                <ul className="space-y-1.5">
+                  <li>
+                    <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">
+                      Tab
+                    </code>{' '}
+                    /{' '}
+                    <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">
+                      Shift+Tab
+                    </code>{' '}
+                    indents or outdents
+                  </li>
+                  <li>
+                    <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">
+                      Esc
+                    </code>{' '}
+                    exits the editor
+                  </li>
+                  <li>
+                    Use{' '}
+                    <code className="rounded bg-tertiary-container/65 px-1 py-0.5 font-mono text-[10px] text-on-tertiary-container">
+                      $ref: TemplateName
+                    </code>{' '}
+                    or drag a template here
+                  </li>
+                </ul>
+              </HelpTooltip>
+              {allowRootRef && !hasStoredBody && !hasLiveLocalEdit && (
+                <button
+                  type="button"
+                  aria-label="Hide empty body editor"
+                  title="Hide empty body editor"
+                  onClick={() => setCustomOpenOwnerId(null)}
+                  className="m3-morph-button inline-flex size-5 items-center justify-center rounded-full border border-border/80 bg-surface-low text-muted-foreground outline-none hover:border-destructive/40 hover:bg-destructive-container hover:text-on-destructive-container focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Clean unclipped reading-glasses editor surface */}
+          <textarea
+            ref={textareaRef}
+            aria-label={yamlInputLabel(owner)}
+            aria-invalid={parseError ? true : undefined}
+            value={displayText}
+            placeholder={YAML_PLACEHOLDER}
+            spellCheck={false}
+            rows={owner.kind === 'template' ? 12 : 8}
+            onChange={(e) => handleYamlChange(e.target.value)}
+            onKeyDown={handleYamlKeyDown}
+            onBlur={flushTypingBatch}
+            className="w-full resize-y rounded-[16px] border border-code-border bg-code-surface px-3 py-2.5 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
+          />
+
+          {parseError && (
+            <div
+              role="status"
+              className="mt-2 flex items-start gap-2 rounded-2xl border border-sleeve/50 bg-sleeve-container/75 px-2.5 py-2 text-[11px] text-on-sleeve-container"
             >
-              <option value="">Insert $ref...</option>
-              {templateNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              <ShapeBadge shape="softBurst" tone="destructive" size="xs">
+                <AlertTriangle className="size-2.5" />
+              </ShapeBadge>
+              <span className="leading-snug">
+                YAML parse error (last valid schema kept): {parseError}
+              </span>
+            </div>
+          )}
+
+          {showSchemaPreview && schemaJsonPreview && (
+            <div className="mt-2 space-y-1">
+              <p className="font-expressive px-0.5 text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+                Inferred OpenAPI schema
+              </p>
+              <pre className="max-h-56 overflow-auto rounded-2xl border border-code-border bg-code-surface p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+                {schemaJsonPreview}
+              </pre>
+            </div>
           )}
         </div>
-
-        <textarea
-          aria-label={yamlInputLabel(owner)}
-          aria-invalid={parseError ? true : undefined}
-          value={displayText}
-          placeholder={YAML_PLACEHOLDER}
-          spellCheck={false}
-          rows={owner.kind === 'template' ? 12 : 8}
-          onChange={(e) => handleYamlChange(e.target.value)}
-          onKeyDown={handleYamlKeyDown}
-          onBlur={flushTypingBatch}
-          className="w-full resize-y rounded-md border border-input bg-card px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-        />
-
-        {parseError && (
-          <p
-            role="status"
-            className="mt-1.5 flex items-start gap-1.5 text-[11px] text-amber-800"
-          >
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-              YAML parse error (last valid schema kept): {parseError}
-            </span>
-          </p>
-        )}
-
-        <p className="mt-1.5 text-[11px] text-muted-foreground">
-          <code className="font-mono">Tab</code> indents · <code className="font-mono">Esc</code>{' '}
-          exits · Use <code className="font-mono">{'$ref: TemplateName'}</code> or drag a template
-          here.
-        </p>
-      </div>
+      )}
 
       {referencedTemplates.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -394,10 +669,10 @@ export function SchemaEditor({
             refInfo.dangling ? (
               <div
                 key={refInfo.name}
-                className="flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50/70 px-2 py-0.5 text-[11px] text-amber-900"
+                className="flex items-center gap-1.5 rounded-full border border-sleeve/55 bg-sleeve-container px-2.5 py-1 text-[11px] text-on-sleeve-container"
               >
                 <AlertTriangle className="size-3 shrink-0" />
-                <span className="font-mono">Missing template: {refInfo.name}</span>
+                <span className="font-mono font-semibold">Missing template: {refInfo.name}</span>
                 <Button
                   type="button"
                   variant="outline"
@@ -411,8 +686,8 @@ export function SchemaEditor({
             ) : (
               <Badge
                 key={refInfo.name}
-                variant="outline"
-                className="gap-1 pr-1 font-mono text-[11px]"
+                variant="tertiary"
+                className="gap-1 py-0.5 pr-1 pl-2.5 font-mono text-[11px]"
               >
                 <Link2 className="size-3" />
                 <span>{refInfo.name}</span>
@@ -421,26 +696,15 @@ export function SchemaEditor({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={`Open template ${refInfo.name}`}
-                  className="text-muted-foreground hover:text-foreground"
+                  className="size-5 text-on-tertiary-container/80 hover:bg-surface-lowest/70 hover:text-on-tertiary-container"
                   onClick={() => selectTemplate(refInfo.name)}
                 >
-                  <Pencil className="size-3" />
+                  <Pencil className="size-2.5" />
                 </Button>
               </Badge>
             ),
           )}
         </div>
-      )}
-
-      {schemaJsonPreview && (
-        <details className="rounded-md border border-border/70 bg-muted/20 px-2.5 py-1.5 text-[11px]">
-          <summary className="cursor-pointer font-medium text-muted-foreground select-none">
-            Preview OpenAPI schema
-          </summary>
-          <pre className="mt-2 max-h-56 overflow-auto rounded bg-background p-2 font-mono text-[11px] leading-relaxed text-foreground">
-            {schemaJsonPreview}
-          </pre>
-        </details>
       )}
     </div>
   )

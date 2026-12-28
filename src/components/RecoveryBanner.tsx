@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle, Check, Copy, RotateCcw } from 'lucide-react'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import { Button } from '@/components/ui/button'
 import { useDraftStore } from '@/lib/store'
 
@@ -27,12 +28,14 @@ export function RecoveryBanner() {
     <section
       role="status"
       aria-label="Saved draft recovery"
-      className="border-b border-amber-300 bg-amber-50/90 px-4 py-2 text-xs text-amber-950"
+      className="mx-2.5 mt-2.5 rounded-[22px] border border-sleeve/55 bg-sleeve-container px-4 py-2.5 text-xs text-on-sleeve-container shadow-xs lg:mx-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className="size-4 shrink-0 text-amber-700" />
-          <p>
+        <div className="flex items-center gap-2.5">
+          <ShapeBadge shape="softBurst" tone="destructive" size="sm">
+            <AlertTriangle className="size-3" aria-hidden="true" />
+          </ShapeBadge>
+          <p className="font-medium">
             {corruptDraftRaw
               ? 'Saved draft in localStorage could not be read. Auto-save is paused until you reset so your raw data is preserved.'
               : `Local storage warning: ${storageError}`}
@@ -60,9 +63,11 @@ export function RecoveryBanner() {
         )}
       </div>
       {corruptDraftRaw && inspectOpen && (
-        <div className="mt-2 rounded-md border border-amber-300 bg-background p-2">
+        <div className="mt-2.5 rounded-2xl border border-code-border bg-code-surface p-3 text-foreground">
           {storageError && (
-            <p className="mb-1 font-medium text-amber-900">Parse error: {storageError}</p>
+            <p className="mb-1 font-medium text-on-sleeve-container">
+              Parse error: {storageError}
+            </p>
           )}
           <pre className="max-h-40 overflow-auto font-mono text-[11px] whitespace-pre-wrap break-all text-foreground">
             {corruptDraftRaw}
