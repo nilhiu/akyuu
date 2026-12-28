@@ -78,6 +78,7 @@
 :root {
   --radius: 0.875rem;
   --ease-expressive-spatial: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-expressive-radius: cubic-bezier(0.22, 1.18, 0.36, 1);
   --ease-expressive-effects: cubic-bezier(0.2, 0, 0, 1);
 
   /* Akyuu Light — Daytime Wa-Lolita (wisteria, matcha vest, sakura blossom, buttercup sleeves, crimson obi) */
@@ -241,8 +242,8 @@
 
 .m3-morph-button {
   transition:
-    border-radius 260ms var(--ease-expressive-spatial),
-    transform 240ms var(--ease-expressive-spatial),
+    border-radius 220ms var(--ease-expressive-radius),
+    transform 220ms var(--ease-expressive-spatial),
     background-color 160ms var(--ease-expressive-effects),
     color 160ms var(--ease-expressive-effects),
     border-color 160ms var(--ease-expressive-effects),
@@ -251,14 +252,15 @@
 
 .m3-morph-card {
   transition:
-    border-radius 280ms var(--ease-expressive-spatial),
-    transform 260ms var(--ease-expressive-spatial),
+    border-radius 260ms var(--ease-expressive-radius),
+    transform 240ms var(--ease-expressive-spatial),
     background-color 180ms var(--ease-expressive-effects),
     border-color 180ms var(--ease-expressive-effects),
     box-shadow 200ms var(--ease-expressive-effects);
 }
 
-/* M3 Expressive Connected Button Group: outer pill caps, snug inner seams that morph rounder on press/selection */
+/* M3 Expressive Connected Button Group: outer pill caps (concrete px so spring radius never clips to 0px),
+   snug inner seams that soften on hover and morph to squircle on press or full pill when selected */
 [data-slot="button-group"] {
   display: inline-flex;
   align-items: center;
@@ -270,22 +272,35 @@
 }
 
 [data-slot="button-group"] > button:first-child {
-  border-top-left-radius: 9999px;
-  border-bottom-left-radius: 9999px;
+  border-top-left-radius: 20px;
+  border-bottom-left-radius: 20px;
 }
 
 [data-slot="button-group"] > button:last-child {
-  border-top-right-radius: 9999px;
-  border-bottom-right-radius: 9999px;
+  border-top-right-radius: 20px;
+  border-bottom-right-radius: 20px;
 }
 
 [data-slot="button-group"] > button:not(:disabled):hover {
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
-[data-slot="button-group"] > button:not(:disabled):active,
+[data-slot="button-group"] > button:first-child:not(:disabled):hover {
+  border-top-left-radius: 20px;
+  border-bottom-left-radius: 20px;
+}
+
+[data-slot="button-group"] > button:last-child:not(:disabled):hover {
+  border-top-right-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+
+[data-slot="button-group"] > button:not(:disabled):active {
+  border-radius: 9px;
+}
+
 [data-slot="button-group"] > button[aria-pressed="true"] {
-  border-radius: 9999px;
+  border-radius: 20px;
 }
 
 @media (prefers-reduced-motion: reduce) {

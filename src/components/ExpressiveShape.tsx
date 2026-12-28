@@ -140,45 +140,6 @@ export function ShapeBadge({
 }
 
 /**
- * Brand medallion echoing Hieda no Akyuu:
- * purple wisteria halo + sakura pink hair flower + tiny reading-glasses mark.
- */
-export function AkyuuEmblem({ className }: { className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'group/emblem relative inline-flex size-9 shrink-0 items-center justify-center select-none',
-        className,
-      )}
-    >
-      <ShapeBackdrop
-        shape="cookie9"
-        className="m3-spring absolute inset-0 size-full text-primary-container transition-transform duration-500 group-hover/emblem:rotate-45 group-hover/emblem:scale-105"
-      />
-      <ShapeBackdrop
-        shape="flower"
-        className="m3-spring relative z-10 size-7 text-tertiary transition-transform duration-500 group-hover/emblem:-rotate-12 group-hover/emblem:scale-110"
-      />
-      {/* Tiny reading-glasses bridge accent in center */}
-      <svg
-        viewBox="0 0 24 24"
-        className="absolute z-20 size-3.5 text-tertiary-foreground"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <circle cx="7.5" cy="12" r="3.2" />
-        <circle cx="16.5" cy="12" r="3.2" />
-        <path d="M10.7 12h2.6" />
-      </svg>
-    </span>
-  )
-}
-
-/**
  * Subtle scalloped wave echoing Akyuu's crimson, white-laced obi ribbon.
  */
 export function ObiScallopDivider({ className }: { className?: string }) {
@@ -208,50 +169,6 @@ export function ObiScallopDivider({ className }: { className?: string }) {
           opacity="0.65"
         />
       </svg>
-    </div>
-  )
-}
-
-/**
- * Playful M3 Expressive shape constellation for empty canvas states.
- */
-export function ShapeConstellation({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn('relative mx-auto flex h-28 w-52 items-center justify-center select-none', className)}
-    >
-      <ShapeBackdrop
-        shape="cookie9"
-        className="m3-spring absolute top-2 left-3 size-16 text-primary-container transition-transform duration-500 hover:-rotate-12 hover:scale-110"
-      />
-      <ShapeBackdrop
-        shape="sunny"
-        className="m3-spring absolute right-3 bottom-2 size-15 text-sleeve-container transition-transform duration-500 hover:rotate-24 hover:scale-110"
-      />
-      <ShapeBackdrop
-        shape="clover4"
-        className="m3-spring absolute bottom-1 left-12 size-12 text-secondary-container transition-transform duration-500 hover:rotate-12 hover:scale-110"
-      />
-      <ShapeBackdrop
-        shape="flower"
-        className="m3-spring relative z-10 size-20 text-tertiary-container drop-shadow-sm transition-transform duration-500 hover:rotate-18 hover:scale-105"
-      />
-      <span className="pointer-events-none absolute z-20 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-        <svg
-          viewBox="0 0 24 24"
-          className="size-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="7.5" cy="12" r="3.2" />
-          <circle cx="16.5" cy="12" r="3.2" />
-          <path d="M10.7 12h2.6" />
-        </svg>
-      </span>
     </div>
   )
 }

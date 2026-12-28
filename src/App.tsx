@@ -19,12 +19,7 @@ import {
 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
 import { ExportDialog } from '@/components/ExportDialog'
-import {
-  AkyuuEmblem,
-  ShapeBackdrop,
-  ShapeBadge,
-  ShapeConstellation,
-} from '@/components/ExpressiveShape'
+import { ShapeBackdrop, ShapeBadge } from '@/components/ExpressiveShape'
 import { ImportDialog } from '@/components/ImportDialog'
 import { MethodColumn } from '@/components/MethodColumn'
 import { RecoveryBanner } from '@/components/RecoveryBanner'
@@ -159,16 +154,13 @@ export function App() {
         <header className="mx-2.5 mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-[26px] border border-border/80 bg-surface-lowest/95 px-3.5 py-2 shadow-xs lg:mx-3 lg:mt-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2">
-              <AkyuuEmblem />
-              <div className="flex items-center gap-2">
-                <h1 className="font-expressive text-lg font-extrabold tracking-tight text-foreground">
-                  Akyuu
-                </h1>
-                <Badge variant="sleeve" className="gap-1 px-2 py-0.5 font-mono text-[10px]">
-                  <ShapeBackdrop shape="cookie12" className="size-3 text-sleeve" />
-                  <span>OpenAPI {doc.openapi}</span>
-                </Badge>
-              </div>
+              <h1 className="font-expressive text-lg font-extrabold tracking-tight text-foreground">
+                Akyuu
+              </h1>
+              <Badge variant="sleeve" className="gap-1 px-2 py-0.5 font-mono text-[10px]">
+                <ShapeBackdrop shape="cookie12" className="size-3 text-sleeve" />
+                <span>OpenAPI {doc.openapi}</span>
+              </Badge>
             </div>
 
             <div className="flex flex-wrap items-center gap-1 rounded-full border border-border/70 bg-surface-low p-1">
@@ -345,7 +337,6 @@ export function App() {
               </>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-[28px] border border-border/80 bg-surface-lowest/95 p-8 text-center shadow-xs">
-                <ShapeConstellation />
                 <div className="space-y-1">
                   <p className="font-expressive text-base font-bold text-foreground">
                     No API path selected
