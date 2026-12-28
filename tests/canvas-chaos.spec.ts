@@ -384,11 +384,22 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
   await openCustomBody(requestCol, 'Request body schema drop zone')
   await expect(reqYaml).toBeFocused()
   await page.keyboard.type('profile:')
+  // Enter auto-indents 2 spaces after a mapping block opener
   await page.keyboard.press('Enter')
-  await page.keyboard.press('Tab')
   await expect(reqYaml).toBeFocused()
   await page.keyboard.type('role: admin')
   await expect(reqYaml).toHaveValue('profile:\n  role: admin')
+
+  // Alt+O toggles !opt on the active line and live summary reflects required/optional counts
+  await page.keyboard.press('Alt+o')
+  await expect(reqYaml).toHaveValue('profile:\n  role: !opt admin')
+  await expect(requestCol.getByLabel('Schema field summary')).toHaveText('1 req·1 opt')
+
+  // Header !opt toggle button toggles back to required without losing editor focus
+  await requestCol.getByRole('button', { name: 'Toggle optional on current line' }).click()
+  await expect(reqYaml).toBeFocused()
+  await expect(reqYaml).toHaveValue('profile:\n  role: admin')
+  await expect(requestCol.getByLabel('Schema field summary')).toHaveText('2 req')
 
   // Shift+Tab outdents the line while keeping focus; Tab re-indents; Escape blurs cleanly
   await page.keyboard.press('Shift+Tab')
@@ -411,8 +422,12 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
               string,
               {
                 schema?: {
+                  required?: string[]
                   properties?: {
-                    profile?: { properties?: { role?: { type?: string } } }
+                    profile?: {
+                      required?: string[]
+                      properties?: { role?: { type?: string } }
+                    }
                   }
                 }
               }
@@ -422,18 +437,25 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
       }
     >
   }
-  expect(
-    tabDoc.paths['/hello']?.get?.requestBody?.content?.['application/json']?.schema?.properties
-      ?.profile?.properties?.role?.type,
-  ).toBe('string')
+  const reqSchemaAfterTab =
+    tabDoc.paths['/hello']?.get?.requestBody?.content?.['application/json']?.schema
+  expect(reqSchemaAfterTab?.required).toEqual(['profile'])
+  expect(reqSchemaAfterTab?.properties?.profile?.required).toEqual(['role'])
+  expect(reqSchemaAfterTab?.properties?.profile?.properties?.role?.type).toBe('string')
 
-  // Break YAML mid-edit and confirm calm error + last valid schema kept
+  // Break YAML mid-edit and confirm calm error, clickable line/col jump, and last valid schema kept
   await reqYaml.fill('title: hello\ncount: 3\n')
   await reqYaml.blur()
 
-  await reqYaml.fill('title: "unclosed')
+  const compactHeight = await reqYaml.evaluate((el) => el.getBoundingClientRect().height)
+  await reqYaml.fill('title: "unclosed\ncount: 3\n')
   await expect(requestCol).toContainText('YAML parse error')
-  await expect(reqYaml).toHaveValue('title: "unclosed')
+  await expect(reqYaml).toHaveValue('title: "unclosed\ncount: 3\n')
+
+  const jumpBtn = requestCol.getByRole('button', { name: /Jump to YAML error at line/ })
+  await expect(jumpBtn).toBeVisible()
+  await jumpBtn.click()
+  await expect(reqYaml).toBeFocused()
 
   const savedWhileBroken = await page.evaluate(() => window.localStorage.getItem('akyuu:draft'))
   const brokenDoc = JSON.parse(savedWhileBroken!) as {
@@ -452,6 +474,12 @@ test('survives broken YAML mid-edit, drag cancellations (Escape, blur, off-targe
     brokenDoc.paths['/hello']?.get?.requestBody?.content?.['application/json']?.schema?.properties
       ?.count?.type,
   ).toBe('integer')
+
+  // Auto-grow check: taller YAML expands editor height above compact size
+  const tallLines = Array.from({ length: 12 }, (_, idx) => `field${idx}: ${idx}`).join('\n')
+  await reqYaml.fill(tallLines)
+  const tallHeight = await reqYaml.evaluate((el) => el.getBoundingClientRect().height)
+  expect(tallHeight).toBeGreaterThan(compactHeight)
 
   // Fix YAML and confirm error clears
   await reqYaml.fill('title: fixed\n')
