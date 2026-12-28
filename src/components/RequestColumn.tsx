@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { Plus, Send, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
+import { ComponentRefPreview } from '@/components/ComponentRefPreview'
 import { ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { SchemaEditor } from '@/components/SchemaEditor'
@@ -13,6 +15,7 @@ import {
   getPrimaryMediaType,
   getSchemaPrimaryType,
   isPlainRecord,
+  resolveComponentRequestBody,
   resolvePathParameters,
   type FieldType,
   type HttpMethod,
@@ -250,7 +253,8 @@ export function RequestColumn({
   method: HttpMethod | null
   isDraggingTemplate: boolean
 }) {
-  const rawPathItem = useDraftStore((s) => s.doc.paths[path])
+  const doc = useDraftStore((s) => s.doc)
+  const rawPathItem = doc.paths[path]
   const pathItem = isPlainRecord(rawPathItem) ? rawPathItem : undefined
   const rawOp = method ? pathItem?.[method] : undefined
   const op = isPlainRecord(rawOp) ? rawOp : undefined
@@ -260,6 +264,7 @@ export function RequestColumn({
   const renameRequestMediaType = useDraftStore((s) => s.renameRequestMediaType)
   const removeRequestBody = useDraftStore((s) => s.removeRequestBody)
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+  const [clearNonce, setClearNonce] = useState(0)
 
   const pathParameters = resolvePathParameters(path, pathItem)
 
@@ -477,7 +482,10 @@ export function RequestColumn({
                   variant="ghost"
                   size="xs"
                   className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
-                  onClick={() => removeRequestBody(path, method)}
+                  onClick={() => {
+                    removeRequestBody(path, method)
+                    setClearNonce((n) => n + 1)
+                  }}
                 >
                   <Trash2 className="size-3" />
                   Clear body
@@ -487,14 +495,11 @@ export function RequestColumn({
           </div>
 
           {requestBodyRef ? (
-            <div className="rounded-2xl border border-tertiary/35 bg-tertiary-container/35 p-3">
-              <p className="truncate font-mono text-xs font-semibold text-foreground">
-                $ref: {requestBodyRef}
-              </p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Referenced request body preserved as-is on export. Clear body to replace it inline.
-              </p>
-            </div>
+            <ComponentRefPreview
+              resolved={resolveComponentRequestBody(doc, requestBodyRef)}
+              sectionLabel="requestBodies"
+              preservedNote="Shared request body · preserved as-is on export. Clear body to replace it inline."
+            />
           ) : (
             <>
               {hasBody && (
@@ -522,6 +527,7 @@ export function RequestColumn({
               )}
 
               <SchemaEditor
+                key={clearNonce}
                 owner={{ kind: 'request', path, method, mediaType }}
                 isDraggingTemplate={isDraggingTemplate}
                 allowRootRef

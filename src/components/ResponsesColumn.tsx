@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { cn } from 'cn'
 import { Plus, Sparkles, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
+import { ComponentRefPreview } from '@/components/ComponentRefPreview'
 import { ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { SchemaEditor } from '@/components/SchemaEditor'
@@ -12,6 +14,7 @@ import {
   getPrimaryMediaType,
   getSchemaPrimaryType,
   isPlainRecord,
+  resolveComponentResponse,
   type FieldType,
   type HeaderObject,
   type HttpMethod,
@@ -48,6 +51,7 @@ function ResponseCard({
   response: ResponseObject
   isDraggingTemplate: boolean
 }) {
+  const doc = useDraftStore((s) => s.doc)
   const renameResponseStatus = useDraftStore((s) => s.renameResponseStatus)
   const updateResponseMeta = useDraftStore((s) => s.updateResponseMeta)
   const deleteResponse = useDraftStore((s) => s.deleteResponse)
@@ -58,6 +62,7 @@ function ResponseCard({
   const renameResponseMediaType = useDraftStore((s) => s.renameResponseMediaType)
   const removeResponseBody = useDraftStore((s) => s.removeResponseBody)
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+  const [clearNonce, setClearNonce] = useState(0)
 
   const responseRef = typeof response.$ref === 'string' ? response.$ref : null
   const headers = isPlainRecord(response.headers)
@@ -70,12 +75,13 @@ function ResponseCard({
   const mediaType = getPrimaryMediaType(response.content)
 
   if (responseRef) {
+    const resolved = resolveComponentResponse(doc, responseRef)
     return (
       <article
         aria-label={`Response ${statusCode}`}
-        className="space-y-2 rounded-[24px] border border-border/75 bg-surface-low/65 p-3.5 shadow-2xs"
+        className="space-y-2.5 rounded-[24px] border border-border/75 bg-surface-low/65 p-3.5 shadow-2xs"
       >
-        <div className="flex items-start gap-2">
+        <div className="flex items-center justify-between gap-2">
           <CommitInput
             value={statusCode}
             ariaLabel={`Status code ${statusCode}`}
@@ -86,11 +92,6 @@ function ResponseCard({
             )}
             onCommit={(next) => renameResponseStatus(path, method, statusCode, next)}
           />
-          <div className="min-w-0 flex-1 rounded-2xl border border-tertiary/35 bg-tertiary-container/35 px-3 py-1.5">
-            <p className="truncate font-mono text-xs font-semibold text-foreground">
-              $ref: {responseRef}
-            </p>
-          </div>
           <Button
             type="button"
             variant="ghost"
@@ -102,9 +103,12 @@ function ResponseCard({
             <Trash2 className="size-3" />
           </Button>
         </div>
-        <p className="text-[11px] text-muted-foreground">
-          Referenced response preserved as-is on export.
-        </p>
+
+        <ComponentRefPreview
+          resolved={resolved}
+          sectionLabel="responses"
+          preservedNote="Shared response · preserved as-is on export."
+        />
       </article>
     )
   }
@@ -302,7 +306,10 @@ function ResponseCard({
                   variant="ghost"
                   size="xs"
                   className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
-                  onClick={() => removeResponseBody(path, method, statusCode)}
+                  onClick={() => {
+                    removeResponseBody(path, method, statusCode)
+                    setClearNonce((n) => n + 1)
+                  }}
                 >
                   <Trash2 className="size-3" />
                   Clear
@@ -313,6 +320,7 @@ function ResponseCard({
         </div>
 
         <SchemaEditor
+          key={clearNonce}
           owner={{ kind: 'response', path, method, statusCode, mediaType }}
           isDraggingTemplate={isDraggingTemplate}
           allowRootRef
