@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { ShapeBackdrop, ShapeBadge } from '@/components/ExpressiveShape'
+import { HelpTooltip } from '@/components/HelpTooltip'
 import { MethodBadge } from '@/components/MethodBadge'
 import { TEMPLATE_DRAG_TYPE, type TemplateDragData } from '@/components/dnd'
 import { Button } from '@/components/ui/button'
@@ -575,7 +576,7 @@ export function Sidebar() {
 
         {/* Schema Templates ($ref) section */}
         <section aria-label="Templates" className="flex-1 p-3.5">
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShapeBadge shape="flower" tone="tertiary" size="md" interactive>
               <Boxes className="size-3.5" aria-hidden="true" />
@@ -586,6 +587,14 @@ export function Sidebar() {
                 ({templateEntries.length})
               </span>
             </div>
+            <HelpTooltip label="How templates work" align="center">
+              Drag a template onto a Request, Response, or YAML editor—or click a body drop zone—to
+              link a{' '}
+              <code className="rounded bg-tertiary-container/65 px-1 py-0.5 font-mono text-[10px] text-on-tertiary-container">
+                $ref
+              </code>
+              .
+            </HelpTooltip>
           </div>
           <Button
             type="button"
@@ -598,13 +607,6 @@ export function Sidebar() {
             Add
           </Button>
         </div>
-        <p className="mb-2.5 text-[11px] leading-snug text-muted-foreground">
-          Drag a template onto a Request, Response, or YAML editor to link a{' '}
-          <code className="rounded-md bg-tertiary-container/60 px-1 py-0.5 font-mono text-[10px] text-on-tertiary-container">
-            $ref
-          </code>
-          .
-        </p>
 
         {templateEntries.length === 0 ? (
           <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-tertiary/45 bg-surface-lowest/60 p-4 text-center text-xs text-muted-foreground">

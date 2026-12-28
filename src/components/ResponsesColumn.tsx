@@ -19,8 +19,6 @@ import {
 } from '@/lib/openapi'
 import { useDraftStore } from '@/lib/store'
 
-const QUICK_STATUS_CODES = ['200', '201', '204', '400', '401', '404', '500'] as const
-
 function statusTone(code: string): string {
   if (code.startsWith('2')) {
     return 'border-secondary/45 bg-secondary-container text-on-secondary-container'
@@ -35,19 +33,6 @@ function statusTone(code: string): string {
     return 'border-destructive/45 bg-destructive-container text-on-destructive-container'
   }
   return 'border-border bg-surface-high text-foreground'
-}
-
-function quickStatusHoverTone(code: string): string {
-  if (code.startsWith('2')) {
-    return 'hover:border-secondary/50 hover:bg-secondary-container hover:text-on-secondary-container'
-  }
-  if (code.startsWith('4')) {
-    return 'hover:border-sleeve/55 hover:bg-sleeve-container hover:text-on-sleeve-container'
-  }
-  if (code.startsWith('5')) {
-    return 'hover:border-destructive/50 hover:bg-destructive-container hover:text-on-destructive-container'
-  }
-  return ''
 }
 
 function ResponseCard({
@@ -163,25 +148,25 @@ function ResponseCard({
         </Button>
       </div>
 
-      {/* Response Headers */}
-      <div className="space-y-2 border-t border-border/65 pt-2.5">
-        <div className="flex items-center justify-between">
-          <span className="font-expressive text-[11px] font-bold text-muted-foreground">
-            Headers ({headers.length})
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            aria-label={`Add header to response ${statusCode}`}
-            onClick={() => addResponseHeader(path, method, statusCode)}
-          >
-            <Plus className="size-3" />
-            Header
-          </Button>
-        </div>
+      {/* Response Headers (expanded only when headers exist) */}
+      {headers.length > 0 && (
+        <div className="space-y-2 border-t border-border/65 pt-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-expressive text-[11px] font-bold text-muted-foreground">
+              Headers ({headers.length})
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              aria-label={`Add header to response ${statusCode}`}
+              onClick={() => addResponseHeader(path, method, statusCode)}
+            >
+              <Plus className="size-3" />
+              Header
+            </Button>
+          </div>
 
-        {headers.length > 0 && (
           <div className="space-y-2">
             {headers.map(([headerName, headerObj]) =>
               typeof headerObj.$ref === 'string' ? (
@@ -280,37 +265,51 @@ function ResponseCard({
               ),
             )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Response Body */}
       <div className="space-y-2 border-t border-border/65 pt-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-expressive text-[11px] font-bold text-muted-foreground">Body</span>
-          {hasContent && (
-            <div className="flex items-center gap-1.5">
-              <CommitInput
-                value={mediaType}
-                ariaLabel={`Response ${statusCode} media type`}
-                placeholder={DEFAULT_MEDIA_TYPE}
-                className="w-40"
-                inputClassName="h-6.5 font-mono text-[11px]"
-                onCommit={(next) =>
-                  renameResponseMediaType(path, method, statusCode, mediaType, next)
-                }
-              />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {headers.length === 0 && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="xs"
-                className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
-                onClick={() => removeResponseBody(path, method, statusCode)}
+                aria-label={`Add header to response ${statusCode}`}
+                onClick={() => addResponseHeader(path, method, statusCode)}
               >
-                <Trash2 className="size-3" />
-                Clear
+                <Plus className="size-3" />
+                Header
               </Button>
-            </div>
-          )}
+            )}
+            {hasContent && (
+              <>
+                <CommitInput
+                  value={mediaType}
+                  ariaLabel={`Response ${statusCode} media type`}
+                  placeholder={DEFAULT_MEDIA_TYPE}
+                  className="w-40"
+                  inputClassName="h-6.5 font-mono text-[11px]"
+                  onCommit={(next) =>
+                    renameResponseMediaType(path, method, statusCode, mediaType, next)
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
+                  onClick={() => removeResponseBody(path, method, statusCode)}
+                >
+                  <Trash2 className="size-3" />
+                  Clear
+                </Button>
+              </>
+            )}
+          </div>
         </div>
 
         <SchemaEditor
@@ -371,7 +370,6 @@ export function ResponsesColumn({
           !entry[0].startsWith('x-') && isPlainRecord(entry[1]),
       )
     : []
-  const existingCodes = new Set(responseEntries.map(([code]) => code))
 
   return (
     <section
@@ -404,32 +402,12 @@ export function ResponsesColumn({
       </header>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-[20px] border border-border/60 bg-surface-low/60 px-3 py-2">
-          <span className="font-expressive mr-0.5 text-[11px] font-bold text-muted-foreground">
-            Quick add:
-          </span>
-          {QUICK_STATUS_CODES.map((code) => (
-            <Button
-              key={code}
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={existingCodes.has(code)}
-              aria-label={`Add ${code} response`}
-              className={cn('font-mono', quickStatusHoverTone(code))}
-              onClick={() => addResponse(path, method, code)}
-            >
-              +{code}
-            </Button>
-          ))}
-        </div>
-
         {responseEntries.length === 0 ? (
           <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-sleeve/55 bg-surface-low/60 p-4 text-center text-xs text-muted-foreground">
             <ShapeBadge shape="sunny" tone="sleeve" size="sm">
               <Sparkles className="size-3" />
             </ShapeBadge>
-            <p>No responses yet. Add a status code above.</p>
+            <p>No responses yet. Click Add above.</p>
           </div>
         ) : (
           <div className="space-y-3">

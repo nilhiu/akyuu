@@ -340,53 +340,63 @@ export function RequestColumn({
       </header>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
-        {/* Parameters grouped by kind: Path (when present), Query, Headers, Cookies */}
+        {/* Parameters: Path (when present) + compact add bar + active Query / Headers / Cookies */}
         <div className="space-y-2.5">
           {pathParameters.length > 0 && (
             <PathParametersSection path={path} parameters={pathParameters} />
           )}
 
+          <div
+            role="group"
+            aria-label="Add parameters"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-border/65 bg-surface-low/65 px-3 py-2"
+          >
+            <span className="font-expressive text-xs font-bold text-foreground">Parameters</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {OPERATION_PARAMETER_SECTIONS.map((section) => (
+                <Button
+                  key={section.location}
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  aria-label={section.addAriaLabel}
+                  onClick={() => addParameter(path, method, section.location)}
+                >
+                  <Plus className="size-3" />
+                  {section.buttonText}
+                </Button>
+              ))}
+            </div>
+          </div>
+
           {OPERATION_PARAMETER_SECTIONS.map((section) => {
             const items = byLocation[section.location]
+            if (items.length === 0) return null
             return (
               <section
                 key={section.location}
                 aria-label={section.sectionLabel}
                 className="space-y-2 rounded-[20px] border border-border/65 bg-surface-low/65 p-3"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-expressive text-xs font-bold text-foreground">
-                    {section.heading} ({items.length})
-                  </h3>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    aria-label={section.addAriaLabel}
-                    onClick={() => addParameter(path, method, section.location)}
-                  >
-                    <Plus className="size-3" />
-                    {section.buttonText}
-                  </Button>
-                </div>
+                <h3 className="font-expressive text-xs font-bold text-foreground">
+                  {section.heading} ({items.length})
+                </h3>
 
-                {items.length > 0 && (
-                  <div className="space-y-2">
-                    {items.map(({ param, index }, pos) => (
-                      <OperationParameterCard
-                        key={index}
-                        path={path}
-                        method={method}
-                        param={param}
-                        index={index}
-                        position={pos + 1}
-                        singularLabel={section.singularLabel}
-                        removeKindLabel={`${section.location} parameter`}
-                        namePlaceholder={section.namePlaceholder}
-                      />
-                    ))}
-                  </div>
-                )}
+                <div className="space-y-2">
+                  {items.map(({ param, index }, pos) => (
+                    <OperationParameterCard
+                      key={index}
+                      path={path}
+                      method={method}
+                      param={param}
+                      index={index}
+                      position={pos + 1}
+                      singularLabel={section.singularLabel}
+                      removeKindLabel={`${section.location} parameter`}
+                      namePlaceholder={section.namePlaceholder}
+                    />
+                  ))}
+                </div>
               </section>
             )
           })}
