@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { cn } from 'cn'
 import { AlertTriangle, Download, FileText, Info, Upload, X } from 'lucide-react'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -182,12 +183,12 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           onClose()
         }
       }}
-      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40"
+      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/45 backdrop:backdrop-blur-[2px]"
     >
       <div
         className={cn(
           'flex max-h-[85vh] flex-col transition-colors',
-          isDragOver && 'bg-primary/5 ring-2 ring-inset ring-primary/50',
+          isDragOver && 'bg-secondary-container/35 ring-2 ring-inset ring-secondary/60',
         )}
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
@@ -195,12 +196,15 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         onDrop={handleDrop}
       >
         {/* Header */}
-        <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 id={titleId} className="text-sm font-semibold tracking-tight">
+        <header className="flex items-center justify-between gap-3 border-b border-border/70 bg-surface-low/75 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ShapeBadge shape="cookie12" tone="secondary" size="md" interactive>
+              <Download className="size-3.5" aria-hidden="true" />
+            </ShapeBadge>
+            <h2 id={titleId} className="font-expressive text-base font-extrabold tracking-tight">
               Import OpenAPI
             </h2>
-            <Badge variant="outline" className="font-mono text-[10px]">
+            <Badge variant="tertiary" className="font-mono text-[10px]">
               YAML / JSON
             </Badge>
           </div>
@@ -217,7 +221,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         </header>
 
         {/* File picker bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface-low/45 px-5 py-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
@@ -229,7 +233,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             />
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -238,8 +242,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             </Button>
 
             {sourceFile ? (
-              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs text-foreground">
-                <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-lowest px-3 py-1 font-mono text-xs text-foreground">
+                <FileText className="size-3.5 shrink-0 text-secondary" />
                 <span className="truncate">{sourceFile.name}</span>
                 <span className="shrink-0 text-[11px] text-muted-foreground">
                   · {formatByteSize(sourceFile.size)}
@@ -264,12 +268,12 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         {/* Paste / drop body */}
         <div
           aria-label="Import drop zone"
-          className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-4"
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5"
         >
           {isDragOver && (
             <div
               role="status"
-              className="rounded-md border border-dashed border-primary bg-primary/10 px-3 py-2 text-center text-xs font-medium text-foreground"
+              className="rounded-2xl border-2 border-dashed border-secondary bg-secondary-container/75 px-3 py-2.5 text-center text-xs font-semibold text-on-secondary-container"
             >
               Drop file to load OpenAPI specification
             </div>
@@ -286,28 +290,28 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               setFileError(null)
               setRawText(e.target.value)
             }}
-            className="h-[42vh] min-h-56 w-full resize-none overflow-auto rounded-lg border border-border bg-muted/25 p-3 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="h-[42vh] min-h-56 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
           />
 
           {fileError ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+              className="flex items-start gap-2.5 rounded-[20px] border border-destructive/45 bg-destructive-container p-3.5 text-xs text-on-destructive-container"
             >
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div>
-                <p className="font-medium">Could not load file</p>
+                <p className="font-semibold">Could not load file</p>
                 <p className="mt-0.5">{fileError}</p>
               </div>
             </div>
           ) : parsed && !parsed.ok ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+              className="flex items-start gap-2.5 rounded-[20px] border border-destructive/45 bg-destructive-container p-3.5 text-xs text-on-destructive-container"
             >
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div>
-                <p className="font-medium">Could not import specification</p>
+                <p className="font-semibold">Could not import specification</p>
                 <p className="mt-0.5 font-mono text-[11px]">{parsed.error}</p>
               </div>
             </div>
@@ -315,10 +319,10 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             <div className="space-y-2">
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-secondary/35 bg-secondary-container/45 px-3.5 py-2.5 text-xs"
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span className="truncate font-medium text-foreground">
+                  <span className="truncate font-semibold text-foreground">
                     {parsed.summary.title || 'Untitled API'}
                   </span>
                   {parsed.summary.version && (
@@ -326,14 +330,14 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                       {parsed.summary.version}
                     </span>
                   )}
-                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                  <Badge variant="tonal" className="font-mono text-[10px] uppercase">
                     {parsed.summary.format}
                   </Badge>
-                  <Badge variant="outline" className="font-mono text-[10px]">
+                  <Badge variant="sleeve" className="font-mono text-[10px]">
                     OpenAPI {parsed.summary.openapi}
                   </Badge>
                 </div>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-[11px] font-medium text-muted-foreground">
                   {pluralize(parsed.summary.pathCount, 'path')} ·{' '}
                   {pluralize(parsed.summary.operationCount, 'operation')} ·{' '}
                   {pluralize(parsed.summary.templateCount, 'template')}
@@ -343,9 +347,9 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               {parsed.notices.length > 0 && (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 px-3 py-2 text-xs text-amber-950"
+                  className="flex items-start gap-2 rounded-[20px] border border-sleeve/50 bg-sleeve-container/75 px-3.5 py-2.5 text-xs text-on-sleeve-container"
                 >
-                  <Info className="mt-0.5 size-3.5 shrink-0 text-amber-700" />
+                  <Info className="mt-0.5 size-3.5 shrink-0" />
                   <ul className="space-y-0.5">
                     {parsed.notices.map((notice) => (
                       <li key={notice}>{notice}</li>
@@ -358,11 +362,11 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Footer */}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-2.5">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-surface-low/55 px-5 py-3">
           <span className="text-xs text-muted-foreground">
             Replaces the current draft. Undo restores your previous draft.
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
               Cancel
             </Button>

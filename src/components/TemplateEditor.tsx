@@ -1,5 +1,6 @@
 import { ArrowLeft, Boxes, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
+import { ObiScallopDivider, ShapeBadge } from '@/components/ExpressiveShape'
 import { MethodBadge } from '@/components/MethodBadge'
 import { SchemaEditor } from '@/components/SchemaEditor'
 import { Badge } from '@/components/ui/badge'
@@ -32,9 +33,12 @@ export function TemplateEditor({
   const fallbackPath = selectedPath ?? getPathKeys(doc.paths)[0] ?? null
 
   return (
-    <section aria-label={`Template editor for ${name}`} className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+    <section
+      aria-label={`Template editor for ${name}`}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-surface-low/80 px-4 py-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {fallbackPath && (
             <Button
               type="button"
@@ -46,15 +50,17 @@ export function TemplateEditor({
               Back to {fallbackPath}
             </Button>
           )}
-          <Badge variant="outline" className="gap-1">
-            <Boxes className="size-3" />
+          <ShapeBadge shape="flower" tone="tertiary" size="lg" interactive>
+            <Boxes className="size-4" aria-hidden="true" />
+          </ShapeBadge>
+          <Badge variant="tertiary" className="gap-1">
             Template
           </Badge>
           <CommitInput
             value={name}
             ariaLabel="Template name"
             className="w-60"
-            inputClassName="h-8 font-mono text-sm font-semibold"
+            inputClassName="h-8 rounded-full bg-surface-lowest px-3.5 font-mono text-sm font-bold"
             onCommit={(next) => renameTemplate(name, next)}
           />
         </div>
@@ -71,10 +77,10 @@ export function TemplateEditor({
         </Button>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 overflow-y-auto p-5">
         <div className="mx-auto max-w-3xl space-y-5">
-          <div className="space-y-1.5">
-            <p className="font-mono text-xs text-muted-foreground">
+          <div className="space-y-2 rounded-[22px] border border-tertiary/30 bg-tertiary-container/25 p-3.5">
+            <p className="font-mono text-xs font-semibold text-on-tertiary-container">
               #/components/schemas/{name}
             </p>
             <Input
@@ -87,7 +93,7 @@ export function TemplateEditor({
           </div>
 
           <div className="space-y-2">
-            <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <h2 className="font-expressive text-xs font-bold tracking-wide text-muted-foreground uppercase">
               Schema (YAML or JSON example)
             </h2>
             <SchemaEditor
@@ -98,24 +104,26 @@ export function TemplateEditor({
             />
           </div>
 
-          <div className="space-y-2 border-t border-border pt-4">
-            <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <ObiScallopDivider />
+
+          <div className="space-y-2.5">
+            <h2 className="font-expressive text-xs font-bold tracking-wide text-muted-foreground uppercase">
               Referenced by ({usages.length})
             </h2>
             {usages.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="rounded-[20px] border border-dashed border-border bg-surface-low/60 p-4 text-xs text-muted-foreground">
                 Not referenced yet. Switch to a path and drag this template from the sidebar onto a
                 Request, Response, or YAML editor.
               </p>
             ) : (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {usages.map((usage, idx) => {
                   if (usage.kind === 'template') {
                     return (
                       <Button
                         key={`tpl-${usage.name}-${idx}`}
                         type="button"
-                        variant="outline"
+                        variant="tertiary"
                         size="xs"
                         onClick={() => selectTemplate(usage.name)}
                       >

@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Unlink,
 } from 'lucide-react'
+import { ShapeBadge } from '@/components/ExpressiveShape'
 import {
   TEMPLATE_DRAG_TYPE,
   ownerKey,
@@ -113,7 +114,7 @@ export function SchemaEditor({
     id: `yaml:${ownerId}`,
     accept: TEMPLATE_DRAG_TYPE,
     disabled: Boolean(allowRootRef && schema?.$ref),
-    collisionPriority: 3,
+    collisionPriority: 2,
     data: yamlDropData,
   })
 
@@ -177,31 +178,38 @@ export function SchemaEditor({
         ref={bodyDropRef}
         aria-label={dropZoneLabel}
         className={cn(
-          'rounded-lg border p-3 transition-colors',
+          'm3-morph-card rounded-[22px] border p-3.5',
           isBodyDropTarget
-            ? 'border-primary bg-primary/10 ring-2 ring-primary/25'
+            ? 'rounded-[28px] border-primary bg-primary-container/65 ring-2 ring-primary/35'
             : dangling
-              ? 'border-amber-300 bg-amber-50/70'
-              : 'border-border bg-muted/30',
+              ? 'border-sleeve/60 bg-sleeve-container/45'
+              : 'border-tertiary/35 bg-tertiary-container/30',
         )}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-start gap-2">
+            <ShapeBadge
+              shape={isBodyDropTarget ? 'softBurst' : dangling ? 'softBurst' : 'clover8'}
+              tone={isBodyDropTarget ? 'primary' : dangling ? 'sleeve' : 'tertiary'}
+              size="sm"
+              interactive
+            >
               {dangling ? (
-                <AlertTriangle className="size-3.5 shrink-0 text-amber-700" />
+                <AlertTriangle className="size-3" />
               ) : (
-                <Link2 className="size-3.5 shrink-0 text-primary" />
+                <Link2 className="size-3" />
               )}
-              <span className="truncate font-mono text-xs font-semibold">
+            </ShapeBadge>
+            <div className="min-w-0">
+              <p className="truncate font-mono text-xs font-bold text-foreground">
                 {dangling
                   ? `Missing template: ${linkedRefName ?? schema.$ref}`
                   : (linkedRefName ?? schema.$ref)}
-              </span>
+              </p>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                $ref: {schema.$ref}
+              </p>
             </div>
-            <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-              $ref: {schema.$ref}
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
@@ -251,7 +259,7 @@ export function SchemaEditor({
         </div>
 
         {linkedTemplate && (
-          <div className="mt-2.5 rounded-md border border-border/70 bg-background/80 p-2">
+          <div className="mt-2.5 rounded-2xl border border-code-border bg-code-surface p-2.5">
             {linkedPreviewYaml.length === 0 ? (
               <p className="text-[11px] text-muted-foreground">Template has no schema yet.</p>
             ) : (
@@ -274,25 +282,35 @@ export function SchemaEditor({
   const schemaJsonPreview = schema ? JSON.stringify(schema, null, 2) : null
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       {allowRootRef && (
         <div
           ref={bodyDropRef}
           aria-label={dropZoneLabel}
           className={cn(
-            'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2 text-xs transition-colors',
+            'm3-morph-card flex flex-wrap items-center justify-between gap-2 rounded-[20px] border-2 border-dashed px-3 py-2 text-xs',
             isBodyDropTarget
-              ? 'border-primary bg-primary/10 text-foreground ring-2 ring-primary/25'
+              ? 'rounded-[26px] border-primary bg-primary-container/70 text-on-primary-container ring-2 ring-primary/35'
               : isDraggingTemplate
-                ? 'border-primary/70 bg-primary/5 text-foreground'
-                : 'border-border bg-muted/20 text-muted-foreground',
+                ? 'border-sleeve bg-sleeve-container/50 text-on-sleeve-container'
+                : 'border-border bg-surface-lowest/85 text-muted-foreground',
           )}
         >
-          <span>
-            {isBodyDropTarget
-              ? 'Release to link template ($ref)'
-              : 'Drop a template here to link entire body ($ref)'}
-          </span>
+          <div className="flex items-center gap-2">
+            <ShapeBadge
+              shape={isBodyDropTarget ? 'softBurst' : isDraggingTemplate ? 'sunny' : 'flower'}
+              tone={isBodyDropTarget ? 'primary' : isDraggingTemplate ? 'sleeve' : 'tertiary'}
+              size="xs"
+              shapeClassName={isBodyDropTarget ? 'rotate-18' : undefined}
+            >
+              <Link2 className="size-2.5" aria-hidden="true" />
+            </ShapeBadge>
+            <span className="font-medium">
+              {isBodyDropTarget
+                ? 'Release to link template ($ref)'
+                : 'Drop a template here to link entire body ($ref)'}
+            </span>
+          </div>
           {templateNames.length > 0 && (
             <select
               aria-label={`Pick template for ${dropZoneLabel}`}
@@ -302,7 +320,7 @@ export function SchemaEditor({
                   linkSchemaRef(owner, e.target.value)
                 }
               }}
-              className="h-7 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring"
+              className="h-7 rounded-full border border-input bg-surface-lowest px-2.5 text-[11px] text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
             >
               <option value="">Link template...</option>
               {templateNames.map((name) => (
@@ -319,18 +337,18 @@ export function SchemaEditor({
         ref={yamlDropRef}
         aria-label={yamlDropLabel(owner)}
         className={cn(
-          'rounded-lg border p-2 transition-colors',
+          'm3-morph-card rounded-[22px] border p-2.5',
           isYamlDropTarget
-            ? 'border-primary bg-primary/10 ring-2 ring-primary/25'
+            ? 'rounded-[26px] border-primary bg-primary-container/55 ring-2 ring-primary/35'
             : isDraggingTemplate
-              ? 'border-dashed border-ring/80 bg-muted/20'
+              ? 'border-dashed border-sleeve bg-sleeve-container/35'
               : parseError
-                ? 'border-amber-400 bg-amber-50/40'
-                : 'border-border bg-background',
+                ? 'border-sleeve bg-sleeve-container/35'
+                : 'border-border/80 bg-surface-lowest',
         )}
       >
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-muted-foreground">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <span className="text-[11px] font-medium text-muted-foreground">
             {isYamlDropTarget
               ? 'Release to insert $ref field'
               : 'Write YAML or paste JSON example'}
@@ -344,7 +362,7 @@ export function SchemaEditor({
                   insertSchemaRefField(owner, e.target.value)
                 }
               }}
-              className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring"
+              className="h-6.5 rounded-full border border-input bg-surface-low px-2.5 text-[11px] text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
             >
               <option value="">Insert $ref...</option>
               {templateNames.map((name) => (
@@ -356,6 +374,7 @@ export function SchemaEditor({
           )}
         </div>
 
+        {/* Clean unclipped reading-glasses editor surface */}
         <textarea
           aria-label={yamlInputLabel(owner)}
           aria-invalid={parseError ? true : undefined}
@@ -366,25 +385,32 @@ export function SchemaEditor({
           onChange={(e) => handleYamlChange(e.target.value)}
           onKeyDown={handleYamlKeyDown}
           onBlur={flushTypingBatch}
-          className="w-full resize-y rounded-md border border-input bg-card px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="w-full resize-y rounded-[16px] border border-code-border bg-code-surface px-3 py-2.5 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
         />
 
         {parseError && (
-          <p
+          <div
             role="status"
-            className="mt-1.5 flex items-start gap-1.5 text-[11px] text-amber-800"
+            className="mt-2 flex items-start gap-2 rounded-2xl border border-sleeve/50 bg-sleeve-container/75 px-2.5 py-2 text-[11px] text-on-sleeve-container"
           >
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            <span>
+            <ShapeBadge shape="softBurst" tone="destructive" size="xs">
+              <AlertTriangle className="size-2.5" />
+            </ShapeBadge>
+            <span className="leading-snug">
               YAML parse error (last valid schema kept): {parseError}
             </span>
-          </p>
+          </div>
         )}
 
-        <p className="mt-1.5 text-[11px] text-muted-foreground">
-          <code className="font-mono">Tab</code> indents · <code className="font-mono">Esc</code>{' '}
-          exits · Use <code className="font-mono">{'$ref: TemplateName'}</code> or drag a template
-          here.
+        <p className="mt-2 px-0.5 text-[11px] text-muted-foreground">
+          <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">Tab</code>{' '}
+          indents ·{' '}
+          <code className="rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">Esc</code>{' '}
+          exits · Use{' '}
+          <code className="rounded bg-tertiary-container/60 px-1 py-0.5 font-mono text-[10px] text-on-tertiary-container">
+            {'$ref: TemplateName'}
+          </code>{' '}
+          or drag a template here.
         </p>
       </div>
 
@@ -394,10 +420,10 @@ export function SchemaEditor({
             refInfo.dangling ? (
               <div
                 key={refInfo.name}
-                className="flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50/70 px-2 py-0.5 text-[11px] text-amber-900"
+                className="flex items-center gap-1.5 rounded-full border border-sleeve/55 bg-sleeve-container px-2.5 py-1 text-[11px] text-on-sleeve-container"
               >
                 <AlertTriangle className="size-3 shrink-0" />
-                <span className="font-mono">Missing template: {refInfo.name}</span>
+                <span className="font-mono font-semibold">Missing template: {refInfo.name}</span>
                 <Button
                   type="button"
                   variant="outline"
@@ -411,8 +437,8 @@ export function SchemaEditor({
             ) : (
               <Badge
                 key={refInfo.name}
-                variant="outline"
-                className="gap-1 pr-1 font-mono text-[11px]"
+                variant="tertiary"
+                className="gap-1 py-0.5 pr-1 pl-2.5 font-mono text-[11px]"
               >
                 <Link2 className="size-3" />
                 <span>{refInfo.name}</span>
@@ -421,10 +447,10 @@ export function SchemaEditor({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={`Open template ${refInfo.name}`}
-                  className="text-muted-foreground hover:text-foreground"
+                  className="size-5 text-on-tertiary-container/80 hover:bg-surface-lowest/70 hover:text-on-tertiary-container"
                   onClick={() => selectTemplate(refInfo.name)}
                 >
-                  <Pencil className="size-3" />
+                  <Pencil className="size-2.5" />
                 </Button>
               </Badge>
             ),
@@ -433,11 +459,11 @@ export function SchemaEditor({
       )}
 
       {schemaJsonPreview && (
-        <details className="rounded-md border border-border/70 bg-muted/20 px-2.5 py-1.5 text-[11px]">
-          <summary className="cursor-pointer font-medium text-muted-foreground select-none">
+        <details className="rounded-[18px] border border-border/75 bg-surface-low/65 px-3 py-2 text-[11px]">
+          <summary className="font-expressive cursor-pointer font-semibold text-muted-foreground select-none">
             Preview OpenAPI schema
           </summary>
-          <pre className="mt-2 max-h-56 overflow-auto rounded bg-background p-2 font-mono text-[11px] leading-relaxed text-foreground">
+          <pre className="mt-2 max-h-56 overflow-auto rounded-2xl border border-code-border bg-code-surface p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
             {schemaJsonPreview}
           </pre>
         </details>
