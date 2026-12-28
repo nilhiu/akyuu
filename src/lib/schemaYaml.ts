@@ -1,10 +1,37 @@
-import YAML from 'yaml'
+import YAML, {
+  Pair,
+  Scalar,
+  YAMLMap,
+  YAMLSeq,
+  isAlias,
+  isMap,
+  isNode,
+  isPair,
+  isScalar,
+  isSeq,
+  type Document,
+} from 'yaml'
 import {
   isPlainRecord,
   parseSchemaRef,
   schemaRef,
   type SchemaObject,
 } from './openapi'
+
+export const CANONICAL_OPTIONAL_TAG = '!opt'
+
+const OPTIONAL_TAGS = new Set(['!opt', '!optional'])
+
+export function isOptionalTag(tag: string | undefined | null): boolean {
+  return typeof tag === 'string' && OPTIONAL_TAGS.has(tag.toLowerCase())
+}
+
+export interface YamlParseErrorLocation {
+  line: number
+  col: number
+  pos: number
+  endPos: number
+}
 
 export type ParseSchemaYamlResult =
   | { ok: true; empty: true }
@@ -15,7 +42,12 @@ export type ParseSchemaYamlResult =
       example: unknown
       hasExample: boolean
     }
-  | { ok: false; error: string }
+  | { ok: false; error: string; location?: YamlParseErrorLocation }
+
+export interface SchemaFieldCounts {
+  required: number
+  optional: number
+}
 
 interface InferredNode {
   schema: SchemaObject
@@ -80,15 +112,53 @@ export function preserveSchemaMetadata(
   return kept
 }
 
-function isYamlRefObject(value: unknown): value is { $ref: string } {
-  if (!isPlainRecord(value)) return false
-  const keys = Object.keys(value)
-  return (
-    keys.length === 1 &&
-    keys[0] === '$ref' &&
-    typeof value.$ref === 'string' &&
-    value.$ref.trim().length > 0
-  )
+function resolveScalarValue(node: Scalar): unknown {
+  // Unresolved custom tags (!opt / !optional) prevent YAML's core schema from
+  // typing plain scalars; re-parse plain source so !opt 12 stays integer and
+  // !opt "12" (quoted) stays string.
+  if (isOptionalTag(node.tag) && node.type === Scalar.PLAIN) {
+    const source = typeof node.source === 'string' ? node.source : String(node.value ?? '')
+    if (source.trim().length === 0) {
+      return null
+    }
+    const reparsed = YAML.parseDocument(source, { logLevel: 'silent' })
+    if (reparsed.errors.length === 0) {
+      const resolved = reparsed.toJS()
+      if (
+        resolved === null ||
+        typeof resolved === 'string' ||
+        typeof resolved === 'number' ||
+        typeof resolved === 'boolean'
+      ) {
+        return resolved
+      }
+    }
+  }
+  return node.value
+}
+
+function extractPairKey(keyNode: unknown): string {
+  if (isScalar(keyNode)) {
+    if (keyNode.value === null || keyNode.value === undefined) return ''
+    return String(keyNode.value)
+  }
+  if (keyNode === null || keyNode === undefined) return ''
+  return String(keyNode)
+}
+
+function getNodeTag(node: unknown): string | undefined {
+  return isNode(node) ? node.tag : undefined
+}
+
+function extractYamlRefFromMap(node: YAMLMap): string | null {
+  if (node.items.length !== 1) return null
+  const pair = node.items[0]
+  if (!isPair(pair)) return null
+  if (extractPairKey(pair.key) !== '$ref') return null
+  if (!isScalar(pair.value)) return null
+  const val = resolveScalarValue(pair.value)
+  if (typeof val !== 'string' || val.trim().length === 0) return null
+  return val
 }
 
 function schemaTypesList(schema: SchemaObject): string[] | null {
@@ -117,15 +187,13 @@ function mergeSchemas(a: SchemaObject, b: SchemaObject): SchemaObject {
       type: 'object',
       properties,
     }
-    if (Array.isArray(a.required) || Array.isArray(b.required)) {
-      const req = Array.from(new Set([...(a.required ?? []), ...(b.required ?? [])])).filter((k) =>
-        Object.prototype.hasOwnProperty.call(properties, k),
-      )
-      if (req.length > 0) {
-        merged.required = req
-      } else {
-        delete merged.required
-      }
+    const reqA = new Set(Array.isArray(a.required) ? a.required : [])
+    const reqB = new Set(Array.isArray(b.required) ? b.required : [])
+    const req = Object.keys(properties).filter((k) => reqA.has(k) && reqB.has(k))
+    if (req.length > 0) {
+      merged.required = req
+    } else {
+      delete merged.required
     }
     return merged
   }
@@ -147,10 +215,9 @@ function mergeSchemas(a: SchemaObject, b: SchemaObject): SchemaObject {
   return a
 }
 
-function inferFromValue(
+function inferFromPrimitive(
   value: unknown,
   prevSchema: SchemaObject | undefined,
-  ancestors: Set<object>,
 ): InferredNode {
   if (value === null || value === undefined) {
     return {
@@ -197,105 +264,6 @@ function inferFromValue(
     }
   }
 
-  if (typeof value === 'object') {
-    if (ancestors.has(value)) {
-      return {
-        schema: Array.isArray(value)
-          ? { type: 'array', items: {} }
-          : { type: 'object', properties: {} },
-        example: undefined,
-        hasExample: false,
-      }
-    }
-
-    if (isYamlRefObject(value)) {
-      return {
-        schema: {
-          ...preserveSchemaMetadata(prevSchema),
-          $ref: normalizeYamlRef(value.$ref),
-        },
-        example: undefined,
-        hasExample: false,
-      }
-    }
-
-    ancestors.add(value)
-    try {
-      if (Array.isArray(value)) {
-        if (value.length === 0) {
-          return {
-            schema: {
-              ...preserveSchemaMetadata(prevSchema, 'array'),
-              type: 'array',
-              items: {},
-            },
-            example: [],
-            hasExample: true,
-          }
-        }
-
-        const inferredItems = value.map((item) =>
-          inferFromValue(item, prevSchema?.items, ancestors),
-        )
-        const itemSchema = inferredItems.map((entry) => entry.schema).reduce(mergeSchemas)
-        const exampleItems = inferredItems
-          .filter((entry) => entry.hasExample)
-          .map((entry) => entry.example)
-
-        return {
-          schema: {
-            ...preserveSchemaMetadata(prevSchema, 'array'),
-            type: 'array',
-            items: itemSchema,
-          },
-          example: exampleItems,
-          hasExample: exampleItems.length > 0,
-        }
-      }
-
-      if (isPlainRecord(value)) {
-        const entries = Object.entries(value)
-        const properties: Record<string, SchemaObject> = {}
-        const exampleObj: Record<string, unknown> = {}
-        let hasAnyConcreteProp = false
-
-        for (const [key, propVal] of entries) {
-          const prevProp = prevSchema?.properties?.[key]
-          const child = inferFromValue(propVal, prevProp, ancestors)
-          properties[key] = child.schema
-          if (child.hasExample) {
-            exampleObj[key] = child.example
-            hasAnyConcreteProp = true
-          }
-        }
-
-        const schema: SchemaObject = {
-          ...preserveSchemaMetadata(prevSchema, 'object'),
-          type: 'object',
-          properties,
-        }
-
-        if (Array.isArray(prevSchema?.required)) {
-          const keptRequired = prevSchema.required.filter((name) =>
-            Object.prototype.hasOwnProperty.call(properties, name),
-          )
-          if (keptRequired.length > 0) {
-            schema.required = keptRequired
-          }
-        }
-
-        const hasExample = entries.length === 0 || hasAnyConcreteProp
-        return {
-          schema,
-          example: hasExample ? exampleObj : undefined,
-          hasExample,
-        }
-      }
-    } finally {
-      ancestors.delete(value)
-    }
-  }
-
   return {
     schema: {
       ...preserveSchemaMetadata(prevSchema, 'string'),
@@ -304,6 +272,161 @@ function inferFromValue(
     example: String(value),
     hasExample: true,
   }
+}
+
+function inferFromAstNode(
+  node: unknown,
+  prevSchema: SchemaObject | undefined,
+  doc: Document.Parsed,
+  ancestors: Set<object>,
+): InferredNode {
+  if (node === null || node === undefined) {
+    return inferFromPrimitive(null, prevSchema)
+  }
+
+  if (isAlias(node)) {
+    const resolved = node.resolve(doc)
+    if (!resolved || (typeof resolved === 'object' && ancestors.has(resolved))) {
+      return inferFromPrimitive(null, prevSchema)
+    }
+    return inferFromAstNode(resolved, prevSchema, doc, ancestors)
+  }
+
+  if (isScalar(node)) {
+    return inferFromPrimitive(resolveScalarValue(node), prevSchema)
+  }
+
+  if (isSeq(node)) {
+    if (ancestors.has(node)) {
+      return {
+        schema: { type: 'array', items: {} },
+        example: undefined,
+        hasExample: false,
+      }
+    }
+
+    ancestors.add(node)
+    try {
+      if (node.items.length === 0) {
+        return {
+          schema: {
+            ...preserveSchemaMetadata(prevSchema, 'array'),
+            type: 'array',
+            items: {},
+          },
+          example: [],
+          hasExample: true,
+        }
+      }
+
+      const inferredItems = node.items.map((item) =>
+        inferFromAstNode(item, prevSchema?.items, doc, ancestors),
+      )
+      const itemSchema = inferredItems.map((entry) => entry.schema).reduce(mergeSchemas)
+      const exampleItems = inferredItems
+        .filter((entry) => entry.hasExample)
+        .map((entry) => entry.example)
+
+      return {
+        schema: {
+          ...preserveSchemaMetadata(prevSchema, 'array'),
+          type: 'array',
+          items: itemSchema,
+        },
+        example: exampleItems,
+        hasExample: exampleItems.length > 0,
+      }
+    } finally {
+      ancestors.delete(node)
+    }
+  }
+
+  if (isMap(node)) {
+    if (ancestors.has(node)) {
+      return {
+        schema: { type: 'object', properties: {} },
+        example: undefined,
+        hasExample: false,
+      }
+    }
+
+    const refTarget = extractYamlRefFromMap(node)
+    if (refTarget !== null) {
+      return {
+        schema: {
+          ...preserveSchemaMetadata(prevSchema),
+          $ref: normalizeYamlRef(refTarget),
+        },
+        example: undefined,
+        hasExample: false,
+      }
+    }
+
+    ancestors.add(node)
+    try {
+      const propEntries = new Map<
+        string,
+        {
+          schema: SchemaObject
+          optional: boolean
+          example: unknown
+          hasExample: boolean
+        }
+      >()
+
+      for (const pair of node.items) {
+        if (!isPair(pair)) continue
+        const key = extractPairKey(pair.key)
+        const optional =
+          isOptionalTag(getNodeTag(pair.key)) || isOptionalTag(getNodeTag(pair.value))
+        const prevProp = prevSchema?.properties?.[key]
+        const child = inferFromAstNode(pair.value, prevProp, doc, ancestors)
+        propEntries.set(key, {
+          schema: child.schema,
+          optional,
+          example: child.example,
+          hasExample: child.hasExample,
+        })
+      }
+
+      const properties: Record<string, SchemaObject> = {}
+      const required: string[] = []
+      const exampleObj: Record<string, unknown> = {}
+      let hasAnyConcreteProp = false
+
+      for (const [key, entry] of propEntries) {
+        properties[key] = entry.schema
+        if (!entry.optional) {
+          required.push(key)
+        }
+        if (entry.hasExample) {
+          exampleObj[key] = entry.example
+          hasAnyConcreteProp = true
+        }
+      }
+
+      const schema: SchemaObject = {
+        ...preserveSchemaMetadata(prevSchema, 'object'),
+        type: 'object',
+        properties,
+      }
+
+      if (required.length > 0) {
+        schema.required = required
+      }
+
+      const hasExample = propEntries.size === 0 || hasAnyConcreteProp
+      return {
+        schema,
+        example: hasExample ? exampleObj : undefined,
+        hasExample,
+      }
+    } finally {
+      ancestors.delete(node)
+    }
+  }
+
+  return inferFromPrimitive(node, prevSchema)
 }
 
 export function parseSchemaYaml(
@@ -316,7 +439,7 @@ export function parseSchemaYaml(
 
   let doc: YAML.Document.Parsed
   try {
-    doc = YAML.parseDocument(yamlText)
+    doc = YAML.parseDocument(yamlText, { logLevel: 'silent' })
   } catch (err) {
     return {
       ok: false,
@@ -325,10 +448,24 @@ export function parseSchemaYaml(
   }
 
   if (doc.errors.length > 0) {
-    const firstLine = doc.errors[0].message.split('\n')[0]?.trim()
+    const firstErr = doc.errors[0]
+    const firstLine = firstErr.message.split('\n')[0]?.trim()
+    const startLinePos = firstErr.linePos?.[0]
+    const posStart = Array.isArray(firstErr.pos) ? firstErr.pos[0] : undefined
+    const posEnd = Array.isArray(firstErr.pos) ? firstErr.pos[1] : posStart
+    const location: YamlParseErrorLocation | undefined =
+      startLinePos && typeof posStart === 'number'
+        ? {
+            line: startLinePos.line,
+            col: startLinePos.col,
+            pos: Math.max(0, Math.min(posStart, yamlText.length)),
+            endPos: Math.max(0, Math.min(posEnd ?? posStart, yamlText.length)),
+          }
+        : undefined
     return {
       ok: false,
       error: firstLine || 'Invalid YAML syntax',
+      ...(location ? { location } : {}),
     }
   }
 
@@ -336,17 +473,7 @@ export function parseSchemaYaml(
     return { ok: true, empty: true }
   }
 
-  let parsed: unknown
-  try {
-    parsed = doc.toJS()
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    }
-  }
-
-  const inferred = inferFromValue(parsed, previousSchema, new Set<object>())
+  const inferred = inferFromAstNode(doc.contents, previousSchema, doc, new Set<object>())
   return {
     ok: true,
     empty: false,
@@ -369,20 +496,29 @@ function resolveDisplayType(schema: SchemaObject): string | undefined {
   return undefined
 }
 
-function buildYamlValue(
+function buildYamlAstNode(
+  doc: YAML.Document,
   schema: SchemaObject,
   example: unknown,
   ancestors: Set<SchemaObject>,
-): unknown {
+  tag?: string,
+) {
   if (!isPlainRecord(schema)) {
-    return example !== undefined ? example : ''
+    const node = doc.createNode(example !== undefined ? example : '')
+    if (tag && isNode(node)) node.tag = tag
+    return node
   }
   if (ancestors.has(schema)) {
-    return {}
+    const map = new YAMLMap()
+    if (tag) map.tag = tag
+    return map
   }
 
   if (typeof schema.$ref === 'string') {
-    return { $ref: formatYamlRef(schema.$ref) }
+    const refMap = new YAMLMap()
+    if (tag) refMap.tag = tag
+    refMap.add(new Pair(new Scalar('$ref'), new Scalar(formatYamlRef(schema.$ref))))
+    return refMap
   }
 
   ancestors.add(schema)
@@ -390,50 +526,73 @@ function buildYamlValue(
     const kind = resolveDisplayType(schema)
 
     if (kind === 'object') {
-      const result: Record<string, unknown> = {}
+      const map = new YAMLMap()
+      if (tag) map.tag = tag
+      const requiredSet = new Set(Array.isArray(schema.required) ? schema.required : [])
       const exampleObj = isPlainRecord(example) ? example : undefined
       const props = isPlainRecord(schema.properties) ? Object.entries(schema.properties) : []
       for (const [propName, propSchema] of props) {
-        result[propName] = buildYamlValue(propSchema, exampleObj?.[propName], ancestors)
+        const propTag = requiredSet.has(propName) ? undefined : CANONICAL_OPTIONAL_TAG
+        const valueNode = buildYamlAstNode(
+          doc,
+          propSchema,
+          exampleObj?.[propName],
+          ancestors,
+          propTag,
+        )
+        map.add(new Pair(new Scalar(propName), valueNode))
       }
-      return result
+      return map
     }
 
     if (kind === 'array') {
+      const seq = new YAMLSeq()
+      if (tag) seq.tag = tag
       const itemSchema = isPlainRecord(schema.items) ? schema.items : undefined
       if (itemSchema && typeof itemSchema.$ref === 'string') {
-        return [buildYamlValue(itemSchema, undefined, ancestors)]
+        seq.add(buildYamlAstNode(doc, itemSchema, undefined, ancestors))
+        return seq
       }
       if (Array.isArray(example)) {
-        if (example.length === 0) return []
-        if (itemSchema && Object.keys(itemSchema).length > 0) {
-          return example.map((item) => buildYamlValue(itemSchema, item, ancestors))
+        if (example.length === 0) return seq
+        for (const item of example) {
+          if (itemSchema && Object.keys(itemSchema).length > 0) {
+            seq.add(buildYamlAstNode(doc, itemSchema, item, ancestors))
+          } else {
+            seq.add(doc.createNode(item))
+          }
         }
-        return example
+        return seq
       }
       if (itemSchema && Object.keys(itemSchema).length > 0) {
-        return [buildYamlValue(itemSchema, undefined, ancestors)]
+        seq.add(buildYamlAstNode(doc, itemSchema, undefined, ancestors))
       }
-      return []
+      return seq
     }
 
+    let scalar: ReturnType<YAML.Document['createNode']>
     if (kind === 'string') {
-      return typeof example === 'string' ? example : ''
-    }
-    if (kind === 'integer') {
-      return typeof example === 'number' && Number.isInteger(example) ? example : 0
-    }
-    if (kind === 'number') {
-      return typeof example === 'number' && Number.isFinite(example) ? example : 0.5
-    }
-    if (kind === 'boolean') {
-      return typeof example === 'boolean' ? example : false
-    }
-    if (kind === 'null') {
-      return null
+      scalar = new Scalar(typeof example === 'string' ? example : '')
+    } else if (kind === 'integer') {
+      scalar = new Scalar(
+        typeof example === 'number' && Number.isInteger(example) ? example : 0,
+      )
+    } else if (kind === 'number') {
+      scalar = new Scalar(
+        typeof example === 'number' && Number.isFinite(example) ? example : 0.5,
+      )
+    } else if (kind === 'boolean') {
+      scalar = new Scalar(typeof example === 'boolean' ? example : false)
+    } else if (kind === 'null') {
+      scalar = new Scalar(null)
+    } else {
+      scalar = doc.createNode(example !== undefined ? example : '')
     }
 
-    return example !== undefined ? example : ''
+    if (tag && isNode(scalar)) {
+      scalar.tag = tag
+    }
+    return scalar
   } finally {
     ancestors.delete(schema)
   }
@@ -456,8 +615,41 @@ export function schemaToExampleYaml(
     return ''
   }
 
-  const value = buildYamlValue(schema, example, new Set<SchemaObject>())
-  return YAML.stringify(value, { indent: 2 }).trimEnd()
+  const doc = new YAML.Document()
+  doc.contents = buildYamlAstNode(doc, schema, example, new Set<SchemaObject>())
+  return doc.toString({ indent: 2, lineWidth: 0 }).trimEnd()
+}
+
+export function countSchemaFields(schema: SchemaObject | undefined): SchemaFieldCounts | null {
+  if (!isPlainRecord(schema)) return null
+  let required = 0
+  let optional = 0
+  const visited = new Set<SchemaObject>()
+
+  const visit = (node: SchemaObject | undefined) => {
+    if (!isPlainRecord(node) || node.$ref || visited.has(node)) return
+    visited.add(node)
+    const kind = resolveDisplayType(node)
+    if (kind === 'object' && isPlainRecord(node.properties)) {
+      const reqSet = new Set(Array.isArray(node.required) ? node.required : [])
+      for (const [key, propSchema] of Object.entries(node.properties)) {
+        if (reqSet.has(key)) {
+          required += 1
+        } else {
+          optional += 1
+        }
+        visit(propSchema)
+      }
+      return
+    }
+    if (kind === 'array' && isPlainRecord(node.items)) {
+      visit(node.items)
+    }
+  }
+
+  visit(schema)
+  if (required === 0 && optional === 0) return null
+  return { required, optional }
 }
 
 export function describeSchemaBrief(schema: SchemaObject | undefined): string {
@@ -494,6 +686,253 @@ export interface TextSelectionEdit {
   text: string
   selectionStart: number
   selectionEnd: number
+}
+
+function stripTrailingYamlComment(line: string): string {
+  let quote: '"' | "'" | null = null
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]
+    if (quote === '"') {
+      if (ch === '\\') {
+        i += 1
+      } else if (ch === '"') {
+        quote = null
+      }
+      continue
+    }
+    if (quote === "'") {
+      if (ch === "'") {
+        if (line[i + 1] === "'") {
+          i += 1
+        } else {
+          quote = null
+        }
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === '#' && (i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t')) {
+      return line.slice(0, i)
+    }
+  }
+  return line
+}
+
+function endsWithBlockOpener(trimmed: string): boolean {
+  if (trimmed.length === 0) return false
+  if (trimmed.endsWith('{') || trimmed.endsWith('[')) return true
+  if (trimmed.endsWith(':')) return true
+  return /:[ \t]+!opt(?:ional)?$/i.test(trimmed)
+}
+
+function looksLikeYamlMapping(trimmed: string): boolean {
+  let quote: '"' | "'" | null = null
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i]
+    if (quote === '"') {
+      if (ch === '\\') {
+        i += 1
+      } else if (ch === '"') {
+        quote = null
+      }
+      continue
+    }
+    if (quote === "'") {
+      if (ch === "'") {
+        if (trimmed[i + 1] === "'") {
+          i += 1
+        } else {
+          quote = null
+        }
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === ':') {
+      const next = trimmed[i + 1]
+      if (next === undefined || next === ' ' || next === '\t') {
+        return i > 0
+      }
+    }
+  }
+  return false
+}
+
+export function applyYamlEnterIndent(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+): TextSelectionEdit {
+  const start = Math.max(0, Math.min(selectionStart, text.length))
+  const end = Math.max(start, Math.min(selectionEnd, text.length))
+  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
+  const beforeCaret = text.slice(lineStart, start)
+  const baseIndent = beforeCaret.match(/^[ \t]*/)?.[0] ?? ''
+  const withoutComment = stripTrailingYamlComment(beforeCaret).trimEnd()
+  const content = withoutComment.slice(baseIndent.length)
+
+  let nextIndent = baseIndent
+  const listPrefixMatch = content.match(/^(-\s+)(.*)$/)
+  if (listPrefixMatch) {
+    const listIndent = `${baseIndent}${' '.repeat(listPrefixMatch[1].length)}`
+    const listBody = listPrefixMatch[2].trimEnd()
+    if (endsWithBlockOpener(listBody)) {
+      nextIndent = `${listIndent}  `
+    } else if (looksLikeYamlMapping(listBody)) {
+      nextIndent = listIndent
+    }
+  } else if (endsWithBlockOpener(content)) {
+    nextIndent = `${baseIndent}  `
+  }
+
+  const insertion = `\n${nextIndent}`
+  const nextCaret = start + insertion.length
+  return {
+    text: `${text.slice(0, start)}${insertion}${text.slice(end)}`,
+    selectionStart: nextCaret,
+    selectionEnd: nextCaret,
+  }
+}
+
+interface ParsedMappingLine {
+  prefix: string
+  keyTag: string
+  key: string
+  afterColon: string
+  valueTagMatch: RegExpMatchArray | null
+}
+
+const MAPPING_LINE_PATTERN =
+  /^([ \t]*(?:-[ \t]+)?)((?:!opt(?:ional)?[ \t]+)?)("(?:\\.|[^"\\])*"|'(?:''|[^'])*'|[^:#\n{}[\],"'][^:#\n]*?):(.*)$/i
+
+function parseToggleableMappingLine(line: string): ParsedMappingLine | null {
+  const match = line.match(MAPPING_LINE_PATTERN)
+  if (!match) return null
+  const [, prefix, keyTag, key, afterColon] = match
+  if (afterColon.length > 0 && afterColon[0] !== ' ' && afterColon[0] !== '\t') {
+    return null
+  }
+  const unquotedKey = key.trim().replace(/^["']|["']$/g, '')
+  if (unquotedKey.length === 0 || unquotedKey === '$ref') {
+    return null
+  }
+  const valueTagMatch = afterColon.match(/^([ \t]+)(!opt(?:ional)?)(?=[ \t]|$)/i)
+  return {
+    prefix,
+    keyTag,
+    key,
+    afterColon,
+    valueTagMatch,
+  }
+}
+
+function toggleMappingLine(
+  line: string,
+  parsed: ParsedMappingLine,
+  mode: 'add' | 'remove',
+): { line: string; editPos: number; delta: number } {
+  if (mode === 'remove') {
+    let nextLine = line
+    let editPos = parsed.prefix.length + parsed.keyTag.length + parsed.key.length + 1
+    if (parsed.keyTag.length > 0) {
+      editPos = parsed.prefix.length
+      nextLine = `${parsed.prefix}${parsed.key}:${parsed.afterColon}`
+    }
+    const postColonStart = parsed.prefix.length + parsed.key.length + 1
+    const afterColon = nextLine.slice(postColonStart)
+    const valTagMatch = afterColon.match(/^([ \t]+)(!opt(?:ional)?)(?=[ \t]|$)/i)
+    if (valTagMatch) {
+      editPos = postColonStart
+      const stripped = afterColon.slice(valTagMatch[0].length)
+      const cleaned = stripped.trim().length === 0 ? '' : stripped
+      nextLine = `${nextLine.slice(0, postColonStart)}${cleaned}`
+    }
+    return { line: nextLine, editPos, delta: nextLine.length - line.length }
+  }
+
+  // Already optional -> leave untouched when adding across mixed selections
+  if (parsed.keyTag.length > 0 || parsed.valueTagMatch !== null) {
+    return { line, editPos: line.length, delta: 0 }
+  }
+
+  const colonEnd = parsed.prefix.length + parsed.keyTag.length + parsed.key.length + 1
+  const nextAfter =
+    parsed.afterColon.trim().length === 0
+      ? ` ${CANONICAL_OPTIONAL_TAG}`
+      : ` ${CANONICAL_OPTIONAL_TAG}${parsed.afterColon}`
+  const nextLine = `${line.slice(0, colonEnd)}${nextAfter}`
+  return {
+    line: nextLine,
+    editPos: colonEnd,
+    delta: nextLine.length - line.length,
+  }
+}
+
+export function toggleYamlOptionalLines(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+): TextSelectionEdit {
+  const start = Math.max(0, Math.min(selectionStart, text.length))
+  const end = Math.max(start, Math.min(selectionEnd, text.length))
+
+  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
+  const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end
+  const lineEndIdx = text.indexOf('\n', effectiveEnd)
+  const blockEnd = lineEndIdx === -1 ? text.length : lineEndIdx
+
+  const lines = text.slice(lineStart, blockEnd).split('\n')
+  const parsedLines = lines.map((line) => parseToggleableMappingLine(line))
+  const eligible = parsedLines.filter((item): item is ParsedMappingLine => item !== null)
+
+  if (eligible.length === 0) {
+    return { text, selectionStart: start, selectionEnd: end }
+  }
+
+  const allOptional = eligible.every(
+    (item) => item.keyTag.length > 0 || item.valueTagMatch !== null,
+  )
+  const mode: 'add' | 'remove' = allOptional ? 'remove' : 'add'
+
+  const transformed = lines.map((line, index) => {
+    const parsed = parsedLines[index]
+    if (!parsed) {
+      return { line, editPos: line.length, delta: 0 }
+    }
+    return toggleMappingLine(line, parsed, mode)
+  })
+
+  const nextBlock = transformed.map((item) => item.line).join('\n')
+  const nextText = `${text.slice(0, lineStart)}${nextBlock}${text.slice(blockEnd)}`
+
+  const first = transformed[0]
+  const startInFirstLine = start - lineStart
+  const nextStart =
+    startInFirstLine >= first.editPos
+      ? Math.max(lineStart + first.editPos, start + first.delta)
+      : start
+
+  if (start === end) {
+    return {
+      text: nextText,
+      selectionStart: nextStart,
+      selectionEnd: nextStart,
+    }
+  }
+
+  const totalDelta = nextBlock.length - (blockEnd - lineStart)
+  const nextEnd = Math.max(nextStart, end + totalDelta)
+  return {
+    text: nextText,
+    selectionStart: nextStart,
+    selectionEnd: nextEnd,
+  }
 }
 
 export function applyYamlTabIndent(

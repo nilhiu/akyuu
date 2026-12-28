@@ -1135,6 +1135,10 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
                   suggestRefFieldName(templateName),
                 )
                 existing.properties[inserted] = { $ref: refTarget }
+                existing.required ??= []
+                if (!existing.required.includes(inserted)) {
+                  existing.required.push(inserted)
+                }
                 return
               }
 
@@ -1148,6 +1152,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
                   properties: {
                     [inserted]: { $ref: refTarget },
                   },
+                  required: [inserted],
                 },
                 { hasExample: false },
               )
