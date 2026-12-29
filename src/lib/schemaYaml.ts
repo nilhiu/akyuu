@@ -17,6 +17,7 @@ import {
   schemaRef,
   type SchemaObject,
 } from './openapi'
+import { findMappingColonIndex, findUnquotedCommentStart } from './yamlHighlight'
 
 export const CANONICAL_OPTIONAL_TAG = '!opt'
 
@@ -62,6 +63,7 @@ const STRUCTURAL_SCHEMA_KEYS = new Set([
   'properties',
   'required',
   'items',
+  'example',
   'examples',
 ])
 
@@ -689,36 +691,8 @@ export interface TextSelectionEdit {
 }
 
 function stripTrailingYamlComment(line: string): string {
-  let quote: '"' | "'" | null = null
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]
-    if (quote === '"') {
-      if (ch === '\\') {
-        i += 1
-      } else if (ch === '"') {
-        quote = null
-      }
-      continue
-    }
-    if (quote === "'") {
-      if (ch === "'") {
-        if (line[i + 1] === "'") {
-          i += 1
-        } else {
-          quote = null
-        }
-      }
-      continue
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch
-      continue
-    }
-    if (ch === '#' && (i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t')) {
-      return line.slice(0, i)
-    }
-  }
-  return line
+  const idx = findUnquotedCommentStart(line)
+  return idx === -1 ? line : line.slice(0, idx)
 }
 
 function endsWithBlockOpener(trimmed: string): boolean {
@@ -728,40 +702,17 @@ function endsWithBlockOpener(trimmed: string): boolean {
   return /:[ \t]+!opt(?:ional)?$/i.test(trimmed)
 }
 
+// Expects comment-stripped text (callers run stripTrailingYamlComment first).
 function looksLikeYamlMapping(trimmed: string): boolean {
-  let quote: '"' | "'" | null = null
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const ch = trimmed[i]
-    if (quote === '"') {
-      if (ch === '\\') {
-        i += 1
-      } else if (ch === '"') {
-        quote = null
-      }
-      continue
-    }
-    if (quote === "'") {
-      if (ch === "'") {
-        if (trimmed[i + 1] === "'") {
-          i += 1
-        } else {
-          quote = null
-        }
-      }
-      continue
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch
-      continue
-    }
-    if (ch === ':') {
-      const next = trimmed[i + 1]
-      if (next === undefined || next === ' ' || next === '\t') {
-        return i > 0
-      }
-    }
-  }
-  return false
+  return findMappingColonIndex(trimmed) > 0
+}
+
+function getSelectedLineBlock(text: string, start: number, end: number) {
+  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
+  const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end
+  const lineEndIdx = text.indexOf('\n', effectiveEnd)
+  const blockEnd = lineEndIdx === -1 ? text.length : lineEndIdx
+  return { lineStart, blockEnd, lines: text.slice(lineStart, blockEnd).split('\n') }
 }
 
 export function applyYamlEnterIndent(
@@ -882,12 +833,7 @@ export function toggleYamlOptionalLines(
   const start = Math.max(0, Math.min(selectionStart, text.length))
   const end = Math.max(start, Math.min(selectionEnd, text.length))
 
-  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
-  const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end
-  const lineEndIdx = text.indexOf('\n', effectiveEnd)
-  const blockEnd = lineEndIdx === -1 ? text.length : lineEndIdx
-
-  const lines = text.slice(lineStart, blockEnd).split('\n')
+  const { lineStart, blockEnd, lines } = getSelectedLineBlock(text, start, end)
   const parsedLines = lines.map((line) => parseToggleableMappingLine(line))
   const eligible = parsedLines.filter((item): item is ParsedMappingLine => item !== null)
 
@@ -954,11 +900,7 @@ export function applyYamlTabIndent(
       }
     }
 
-    const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
-    const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end
-    const lineEndIdx = text.indexOf('\n', effectiveEnd)
-    const blockEnd = lineEndIdx === -1 ? text.length : lineEndIdx
-    const lines = text.slice(lineStart, blockEnd).split('\n')
+    const { lineStart, blockEnd, lines } = getSelectedLineBlock(text, start, end)
     const indented = lines.map((line) => `  ${line}`).join('\n')
 
     return {
@@ -968,11 +910,7 @@ export function applyYamlTabIndent(
     }
   }
 
-  const lineStart = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1
-  const effectiveEnd = end > start && text[end - 1] === '\n' ? end - 1 : end
-  const lineEndIdx = text.indexOf('\n', effectiveEnd)
-  const blockEnd = lineEndIdx === -1 ? text.length : lineEndIdx
-  const lines = text.slice(lineStart, blockEnd).split('\n')
+  const { lineStart, blockEnd, lines } = getSelectedLineBlock(text, start, end)
 
   let firstLineRemoved = 0
   let totalRemoved = 0
