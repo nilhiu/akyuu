@@ -92,10 +92,10 @@ test('builds compacted nested path groups from URL prefixes and handles anarchy 
               prefix: '/api/v1/users',
               segments: ['api', 'v1', 'users'],
               label: '/users',
+              exactPath: '/api/v1/users',
               pathCount: 2,
               paths: ['/api/v1/users', '/api/v1/users/{id}'],
               children: [
-                { kind: 'path', path: '/api/v1/users', label: '/' },
                 { kind: 'path', path: '/api/v1/users/{id}', label: '/{id}' },
               ],
             },
@@ -104,10 +104,10 @@ test('builds compacted nested path groups from URL prefixes and handles anarchy 
               prefix: '/api/v1/posts',
               segments: ['api', 'v1', 'posts'],
               label: '/posts',
+              exactPath: '/api/v1/posts',
               pathCount: 2,
               paths: ['/api/v1/posts', '/api/v1/posts/{id}'],
               children: [
-                { kind: 'path', path: '/api/v1/posts', label: '/' },
                 { kind: 'path', path: '/api/v1/posts/{id}', label: '/{id}' },
               ],
             },
@@ -157,7 +157,7 @@ test('builds compacted nested path groups from URL prefixes and handles anarchy 
     },
   ])
 
-  // Parameterized prefix groups work naturally
+  // Parameterized prefix groups hoist their exact path onto the header (no '/' child)
   expect(
     buildPathTree(['/users/{id}', '/users/{id}/posts', '/users/{id}/comments']),
   ).toEqual([
@@ -166,12 +166,82 @@ test('builds compacted nested path groups from URL prefixes and handles anarchy 
       prefix: '/users/{id}',
       segments: ['users', '{id}'],
       label: '/users/{id}',
+      exactPath: '/users/{id}',
       pathCount: 3,
       paths: ['/users/{id}', '/users/{id}/posts', '/users/{id}/comments'],
       children: [
-        { kind: 'path', path: '/users/{id}', label: '/' },
         { kind: 'path', path: '/users/{id}/posts', label: '/posts' },
         { kind: 'path', path: '/users/{id}/comments', label: '/comments' },
+      ],
+    },
+  ])
+
+  // Deep REST hierarchy (e.g. App Store Connect) merges both collection and item prefixes with zero '/' rows
+  expect(
+    buildPathTree([
+      '/v1/appScreenshotSets',
+      '/v1/appScreenshotSets/{id}',
+      '/v1/appScreenshotSets/{id}/appScreenshots',
+      '/v1/appScreenshotSets/{id}/relationships/appScreenshots',
+      '/v1/apps',
+    ]),
+  ).toEqual([
+    {
+      kind: 'group',
+      prefix: '/v1',
+      segments: ['v1'],
+      label: '/v1',
+      pathCount: 5,
+      paths: [
+        '/v1/appScreenshotSets',
+        '/v1/appScreenshotSets/{id}',
+        '/v1/appScreenshotSets/{id}/appScreenshots',
+        '/v1/appScreenshotSets/{id}/relationships/appScreenshots',
+        '/v1/apps',
+      ],
+      children: [
+        {
+          kind: 'group',
+          prefix: '/v1/appScreenshotSets',
+          segments: ['v1', 'appScreenshotSets'],
+          label: '/appScreenshotSets',
+          exactPath: '/v1/appScreenshotSets',
+          pathCount: 4,
+          paths: [
+            '/v1/appScreenshotSets',
+            '/v1/appScreenshotSets/{id}',
+            '/v1/appScreenshotSets/{id}/appScreenshots',
+            '/v1/appScreenshotSets/{id}/relationships/appScreenshots',
+          ],
+          children: [
+            {
+              kind: 'group',
+              prefix: '/v1/appScreenshotSets/{id}',
+              segments: ['v1', 'appScreenshotSets', '{id}'],
+              label: '/{id}',
+              exactPath: '/v1/appScreenshotSets/{id}',
+              pathCount: 3,
+              paths: [
+                '/v1/appScreenshotSets/{id}',
+                '/v1/appScreenshotSets/{id}/appScreenshots',
+                '/v1/appScreenshotSets/{id}/relationships/appScreenshots',
+              ],
+              children: [
+                {
+                  kind: 'path',
+                  path: '/v1/appScreenshotSets/{id}/appScreenshots',
+                  label: '/appScreenshots',
+                },
+                {
+                  kind: 'path',
+                  path: '/v1/appScreenshotSets/{id}/relationships/appScreenshots',
+                  label: '/relationships/appScreenshots',
+                },
+              ],
+            },
+          ],
+        },
+        { kind: 'path', path: '/v1/apps', label: '/apps' },
       ],
     },
   ])
@@ -189,10 +259,10 @@ test('builds compacted nested path groups from URL prefixes and handles anarchy 
       prefix: '/users',
       segments: ['users'],
       label: '/users',
+      exactPath: '/users',
       pathCount: 2,
       paths: ['/users', '/users/'],
       children: [
-        { kind: 'path', path: '/users', label: '/' },
         { kind: 'path', path: '/users/', label: '/users/' },
       ],
     },
