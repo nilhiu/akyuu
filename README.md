@@ -2,7 +2,7 @@
 
 # Akyuu
 
-**A drag-and-drop OpenAPI 3.1 spec creator that runs entirely in your browser.**  
+**An OpenAPI 3.1 spec creator that runs entirely in your browser.**  
 Zero backend. Zero accounts. Open to anyone, anywhere.
 
 **[Try it live → akyuu.nilhiu.live](https://akyuu.nilhiu.live)**
@@ -24,9 +24,8 @@ Zero backend. Zero accounts. Open to anyone, anywhere.
 - **3-column Path Canvas (`Method` | `Request` | `Responses`)** — work on one endpoint at a time instead of scrolling a 1,000-line YAML wall.
 - **Auto-grouped Paths & live `{param}` syncing** — paths automatically nest by URL prefix (with single-undo bulk prefix rename and delete), and typing `{slug}` in the path bar syncs the path parameter across every method.
 - **Write YAML/JSON examples, get OpenAPI 3.1 schemas** — object fields default to `required`; tag optional fields with `!opt`, toggle `{}` to peek at the inferred schema, and keep clean `example` payloads automatically.
-- **Drag-and-drop `$ref` templates** — build reusable `components.schemas` templates in the sidebar and drag them onto Request/Response bodies or straight into a YAML editor.
-- **Lossless Import & Export** — import OpenAPI 3.x YAML or JSON (file picker, drag-and-drop, or paste) and export clean OpenAPI 3.1 YAML or JSON. Unknown keys and `x-*` vendor extensions survive round-trips intact.
-- **Built for real-world messiness** — batched Undo/Redo, automatic `localStorage` drafts, and a built-in recovery inspector if local storage ever gets scrambled.
+- **Reusable `$ref` templates** — define `components.schemas` templates in the sidebar and link or drag them onto Request/Response bodies and YAML editors.
+- **Lossless Import & Export** — import OpenAPI 3.x YAML or JSON (file or paste) and export clean OpenAPI 3.1 YAML or JSON. Unknown keys and `x-*` vendor extensions survive round-trips intact.
 
 ## Write Examples, Not Boilerplate
 
@@ -82,10 +81,6 @@ example:
 
 </details>
 
-## Why "Akyuu"?
-
-Named after **Hieda no Akyuu**, the chronicler of Gensokyo—because someone has to write down the API before everyone forgets whether `threatLevel` was an integer or a string. Its Material 3 Expressive Light and Dark palettes (wisteria, matcha, sakura, buttercup, and crimson obi) are drawn directly from her outfit.
-
 ## How This Project Is Built
 
 Akyuu is openly vibe-coded: a human does the architecting, and an AI writes the code.
@@ -96,7 +91,7 @@ That split does not mean there are no rules. Every decision and line of code fol
 2. **Occam's razor.** Words, code, and implementation all drift toward complexity. Simplicity always wins, even over a clever argument for complexity.
 3. **Assume anarchy.** Software is inherently chaotic. Embrace messy reality instead of fighting it, and write tests that observe behavior rather than control internals.
 
-> **Assume anarchy, in practice:** Press `Escape` mid-drag, refresh halfway through typing, import a vendor-heavy OpenAPI 3.0 spec full of `x-*` extensions, or corrupt `localStorage['akyuu:draft']`—Akyuu shrugs and keeps going.
+> **Assume anarchy, in practice:** Refresh halfway through typing, import a vendor-heavy OpenAPI 3.0 spec full of `x-*` extensions, or corrupt `localStorage['akyuu:draft']`—Akyuu shrugs and keeps going.
 
 ## Run Locally & Host Anywhere
 
@@ -110,11 +105,3 @@ npm test           # Build dist/ and run Playwright checks + chaos probes
 ```
 
 Akyuu builds with relative asset paths (`base: './'`) and needs **no server**. Drop `dist/` onto Cloudflare Workers/Pages, GitHub Pages, Netlify, S3, or any static file host.
-
-## Tech Stack
-
-React 19 · TypeScript · Vite · Tailwind CSS v4 + shadcn/ui · `@dnd-kit/react` · Zustand + Immer + Zundo · `yaml` · `@playwright/test`
-
-## License
-
-MIT — see [LICENSE](./LICENSE).
