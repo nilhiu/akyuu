@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { validate } from '@scalar/openapi-parser'
 import {
   collectReferencedTemplates,
+  countSchemaRefUsages,
   createEmptyDocument,
   extractPathParameterNames,
   findSchemaRefUsages,
@@ -394,6 +395,7 @@ test('handles template $ref linking (root & nested YAML), JSON Pointer escaping,
 
   const usages = findSchemaRefUsages(store.getState().doc, weirdName)
   expect(usages.length).toBe(4)
+  expect(countSchemaRefUsages(store.getState().doc).get(weirdName)).toBe(usages.length)
   expect(usages.map((u) => u.field)).toEqual([undefined, 'nested.primary', 'members[]', 'userProfile1'])
 
   // Rename template -> rewires every local $ref atomically in 1 undo step

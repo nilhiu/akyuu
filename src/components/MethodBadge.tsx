@@ -25,6 +25,83 @@ const METHOD_SHAPES: Record<HttpMethod, string> = {
   trace: 'rounded-full',
 }
 
+// Soft pastel dots matching each verb's badge container in Light mode and glowing pastel tones in Dark mode
+const METHOD_DOT_CLASSES: Record<HttpMethod, string> = {
+  get: 'border-secondary/45 bg-secondary-container dark:border-secondary/35 dark:bg-secondary/85',
+  post: 'border-primary/45 bg-primary-container dark:border-primary/35 dark:bg-primary/85',
+  put: 'border-sleeve/50 bg-sleeve-container dark:border-sleeve/35 dark:bg-sleeve/85',
+  patch: 'border-tertiary/45 bg-tertiary-container dark:border-tertiary/35 dark:bg-tertiary/85',
+  delete: 'border-destructive/45 bg-destructive-container dark:border-destructive/35 dark:bg-destructive/85',
+  head: 'border-border bg-surface-high dark:border-border dark:bg-muted-foreground/70',
+  options: 'border-border bg-surface-high dark:border-border dark:bg-muted-foreground/70',
+  trace: 'border-border bg-surface-high dark:border-border dark:bg-muted-foreground/70',
+}
+
+export function MethodDots({
+  methods,
+  className,
+}: {
+  methods: HttpMethod[]
+  className?: string
+}) {
+  if (methods.length === 0) return null
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('inline-flex shrink-0 items-center gap-1', className)}
+    >
+      {methods.map((method) => (
+        <span
+          key={method}
+          className={cn(
+            'size-[9px] rounded-full border',
+            METHOD_DOT_CLASSES[method],
+          )}
+        />
+      ))}
+    </span>
+  )
+}
+
+// Powerlevel10k-style chained half-pill ribbon matching the hovered path pill's exact height & curve
+export function MethodRibbon({
+  methods,
+  height,
+  curveRadius,
+  className,
+}: {
+  methods: HttpMethod[]
+  height: number
+  curveRadius: number
+  className?: string
+}) {
+  if (methods.length === 0) return null
+  const overlap = Math.round(curveRadius)
+  return (
+    <div className={cn('inline-flex items-center drop-shadow-sm', className)}>
+      {methods.map((method, index) => (
+        <span
+          key={method}
+          style={{
+            height,
+            zIndex: methods.length - index,
+            marginLeft: index === 0 ? 0 : -overlap,
+            paddingLeft: overlap + (index === 0 ? 6 : 8),
+            paddingRight: 11,
+          }}
+          className={cn(
+            'relative inline-flex shrink-0 items-center justify-center rounded-l-none rounded-r-full border-y border-r font-mono text-[11px] leading-none font-bold tracking-tight uppercase',
+            index < methods.length - 1 && 'shadow-[2px_0_5px_-1px_rgba(0,0,0,0.16)]',
+            METHOD_CLASSES[method],
+          )}
+        >
+          {method}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 export function MethodBadge({
   method,
   compact = false,

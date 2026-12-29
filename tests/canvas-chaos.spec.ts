@@ -819,6 +819,7 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
 
+  const sidebar = page.getByLabel('Workspace sidebar', { exact: true })
   const pathsSection = page.getByRole('region', { name: 'Paths' })
   const apiGroup = pathsSection.getByRole('group', { name: 'Group /api', exact: true })
   const v1Group = apiGroup.getByRole('group', { name: 'Group /api/v1', exact: true })
@@ -826,21 +827,63 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   const v1PostsGroup = v1Group.getByRole('group', { name: 'Group /api/v1/posts', exact: true })
   const v2Group = apiGroup.getByRole('group', { name: 'Group /api/v2', exact: true })
 
-  // Observe nested groups, counts, relative labels, tooltips, and full path in editor header
+  // Observe nested groups, merged exact-path headers (no redundant '/' leaf), relative labels, and tooltips
   await expect(pathsSection).toContainText(/Paths\s*\(7\)/)
   await expect(apiGroup).toBeVisible()
   await expect(v1UsersGroup).toBeVisible()
   await expect(v1PostsGroup).toBeVisible()
   await expect(v2Group).toBeVisible()
   await expect(pathsSection.getByRole('button', { name: /^\/hello\b/ })).toBeVisible()
+  await expect(v1UsersGroup.getByRole('button', { name: '/', exact: true })).toHaveCount(0)
+  await expect(v1PostsGroup.getByRole('button', { name: '/', exact: true })).toHaveCount(0)
 
+  const userByIdRow = v1UsersGroup.getByRole('listitem').first()
   const userByIdBtn = v1UsersGroup.getByRole('button', { name: /^\/\{id\}(\s|$)/ })
   await expect(userByIdBtn).toHaveAttribute('title', '/api/v1/users/{id}')
   await userByIdBtn.click()
   await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v1/users/{id}')
 
-  // Collapse and expand a group containing the currently active path
+  // Hovering a path reveals chained half-pill method badges emerging directly from the path pill's right curve
+  const sidebarBox = await sidebar.boundingBox()
+  const rowBox = await userByIdRow.boundingBox()
+  expect(sidebarBox).not.toBeNull()
+  expect(rowBox).not.toBeNull()
+  await userByIdBtn.hover()
+  const userByIdTooltip = page.getByRole('tooltip', { name: 'Methods for /api/v1/users/{id}' })
+  await expect(userByIdTooltip).toBeVisible()
+  await expect(userByIdTooltip).toContainText(/get/i)
+  await expect(userByIdTooltip).toContainText(/delete/i)
+  const userByIdTooltipBox = await userByIdTooltip.boundingBox()
+  expect(userByIdTooltipBox).not.toBeNull()
+  expect(userByIdTooltipBox!.x).toBeGreaterThanOrEqual(rowBox!.x + rowBox!.width - 20)
+  expect(userByIdTooltipBox!.x).toBeLessThanOrEqual(rowBox!.x + rowBox!.width)
+  expect(userByIdTooltipBox!.x + userByIdTooltipBox!.width).toBeGreaterThan(
+    sidebarBox!.x + sidebarBox!.width,
+  )
+
+  // Clicking a merged endpoint-group label selects its exact path and hovering floats its methods
+  const usersHeaderBtn = v1UsersGroup.getByRole('button', { name: '/users', exact: true })
+  await expect(usersHeaderBtn).toHaveAttribute('title', '/api/v1/users')
+  await usersHeaderBtn.hover()
+  const usersTooltip = page.getByRole('tooltip', { name: 'Methods for /api/v1/users' })
+  await expect(usersTooltip).toBeVisible()
+  await expect(usersTooltip).toContainText(/get/i)
+  await expect(usersTooltip).toContainText(/post/i)
+  await usersHeaderBtn.click()
+  await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v1/users')
+
+  // Escape dismisses the floating badge pill cleanly; re-select /{id} for collapse probe
+  await page.keyboard.press('Escape')
+  await expect(usersTooltip).toHaveCount(0)
+  await userByIdBtn.click()
+  await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v1/users/{id}')
+
+  // Pure virtual group (/api/v1) shows no method tooltip on hover
   const toggleV1 = v1Group.getByRole('button', { name: 'Toggle group /api/v1', exact: true })
+  await toggleV1.hover()
+  await expect(page.getByRole('tooltip', { name: /^Methods for / })).toHaveCount(0)
+
+  // Collapse and expand a group containing the currently active path
   await expect(toggleV1).toHaveAttribute('aria-expanded', 'true')
   await toggleV1.click()
   await expect(toggleV1).toHaveAttribute('aria-expanded', 'false')
@@ -849,16 +892,23 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await toggleV1.click()
   await expect(v1UsersGroup).toBeVisible()
 
-  // Collapse /api/v2, then click Add inside /api/v2 -> auto-expands and creates /api/v2/new-path
+  // Collapse /api/v2, hover to reveal group actions, then click Add -> auto-expands and creates /api/v2/new-path
   const toggleV2 = v2Group.getByRole('button', { name: 'Toggle group /api/v2', exact: true })
   await toggleV2.click()
   await expect(toggleV2).toHaveAttribute('aria-expanded', 'false')
+  await toggleV2.hover()
   await v2Group.getByRole('button', { name: 'Add path to group /api/v2', exact: true }).click()
   await expect(toggleV2).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v2/new-path')
-  await expect(v2Group.getByRole('button', { name: /^\/new-path\b/ })).toBeVisible()
+  const newPathBtn = v2Group.getByRole('button', { name: /^\/new-path\b/ })
+  await expect(newPathBtn).toBeVisible()
+
+  // Hovering a methodless path renders no floating badge tooltip
+  await newPathBtn.hover()
+  await expect(page.getByRole('tooltip', { name: /^Methods for / })).toHaveCount(0)
 
   // Inline rename collision is rejected calmly; cancel exits without corrupting state
+  await toggleV2.hover()
   await v2Group.getByRole('button', { name: 'Rename group /api/v2', exact: true }).click()
   const renameInput = v2Group.getByLabel('Rename group /api/v2 prefix', { exact: true })
   await expect(renameInput).toHaveValue('/api/v2')
@@ -870,6 +920,7 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v2/new-path')
 
   // Valid bulk rename /api/v2 -> /api/v3 updates sidebar, active path, and pure OpenAPI storage
+  await toggleV2.hover()
   await v2Group.getByRole('button', { name: 'Rename group /api/v2', exact: true }).click()
   const renameInput2 = v2Group.getByLabel('Rename group /api/v2 prefix', { exact: true })
   await renameInput2.fill('/api/v3')
@@ -899,6 +950,7 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await expect(reloadedV3.getByRole('button', { name: /^\/new-path\b/ })).toBeVisible()
 
   // Delete entire /api/v3 group in one click, then restore it cleanly with Undo
+  await reloadedV3.getByRole('button', { name: 'Toggle group /api/v3', exact: true }).hover()
   await reloadedV3.getByRole('button', { name: 'Delete group /api/v3', exact: true }).click()
   await expect(reloadedV3).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Paths' })).toContainText(/Paths\s*\(5\)/)

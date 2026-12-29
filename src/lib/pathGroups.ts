@@ -9,6 +9,7 @@ export interface PathTreeGroup {
   prefix: string
   segments: string[]
   label: string
+  exactPath?: string
   pathCount: number
   paths: string[]
   children: PathTreeNode[]
@@ -104,13 +105,18 @@ function convertChildNode(node: TrieNode, parentSegments: string[]): PathTreeNod
   const prefix = `/${fullSegments.join('/')}`
   const label = `/${localSegments.join('/')}`
 
+  let exactPath: string | undefined
   const children: PathTreeNode[] = []
-  for (const exactPath of current.exactPaths) {
-    children.push({
-      kind: 'path',
-      path: exactPath,
-      label: formatRelativePathLabel(exactPath, fullSegments),
-    })
+  for (const candidate of current.exactPaths) {
+    if (candidate === prefix && exactPath === undefined) {
+      exactPath = candidate
+    } else {
+      children.push({
+        kind: 'path',
+        path: candidate,
+        label: formatRelativePathLabel(candidate, fullSegments),
+      })
+    }
   }
   for (const child of current.children.values()) {
     children.push(convertChildNode(child, fullSegments))
@@ -121,6 +127,7 @@ function convertChildNode(node: TrieNode, parentSegments: string[]): PathTreeNod
     prefix,
     segments: fullSegments,
     label,
+    ...(exactPath !== undefined ? { exactPath } : {}),
     pathCount: current.totalPaths,
     paths: collectSubtreePaths(current),
     children,
