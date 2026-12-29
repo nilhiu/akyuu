@@ -25,6 +25,44 @@ const METHOD_SHAPES: Record<HttpMethod, string> = {
   trace: 'rounded-full',
 }
 
+// Solid dot fills matching Akyuu's HTTP verb palette for compact sidebar rows
+const METHOD_DOT_CLASSES: Record<HttpMethod, string> = {
+  get: 'bg-secondary',
+  post: 'bg-primary',
+  put: 'bg-sleeve',
+  patch: 'bg-tertiary',
+  delete: 'bg-destructive',
+  head: 'bg-muted-foreground/75',
+  options: 'bg-muted-foreground/75',
+  trace: 'bg-muted-foreground/75',
+}
+
+export function MethodDots({
+  methods,
+  className,
+}: {
+  methods: HttpMethod[]
+  className?: string
+}) {
+  if (methods.length === 0) return null
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('inline-flex shrink-0 items-center gap-1', className)}
+    >
+      {methods.map((method) => (
+        <span
+          key={method}
+          className={cn(
+            'size-2 rounded-full ring-1 ring-black/12 dark:ring-white/18',
+            METHOD_DOT_CLASSES[method],
+          )}
+        />
+      ))}
+    </span>
+  )
+}
+
 export function MethodBadge({
   method,
   compact = false,

@@ -303,10 +303,28 @@
   border-radius: 20px;
 }
 
+@keyframes m3-float-badge-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, -50%, 0) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, -50%, 0) scale(1);
+  }
+}
+
+.m3-float-badge {
+  transform: translate3d(0, -50%, 0);
+  transform-origin: left center;
+  animation: m3-float-badge-in 220ms var(--ease-expressive-spatial) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .m3-spring,
   .m3-morph-button,
   .m3-morph-card,
+  .m3-float-badge,
   body {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
