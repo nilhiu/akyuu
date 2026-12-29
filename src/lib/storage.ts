@@ -74,17 +74,3 @@ export function saveDraftToStorage(
     return { ok: false, error: errorMessage(err) }
   }
 }
-
-export function clearDraftStorage(
-  storage: StorageLike | undefined = getBrowserStorage(),
-): SaveDraftResult {
-  if (!storage) {
-    return { ok: false, error: 'Browser localStorage is not available.' }
-  }
-  try {
-    storage.removeItem(STORAGE_KEY)
-    return { ok: true }
-  } catch (err) {
-    return { ok: false, error: errorMessage(err) }
-  }
-}

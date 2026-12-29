@@ -778,18 +778,6 @@ export function rewriteSchemaRefs(doc: OpenApiDocument, oldName: string, nextNam
   walk(doc)
 }
 
-export function preserveUnknownSchemaKeys(schema: SchemaObject | undefined): Record<string, unknown> {
-  if (!schema) return {}
-  const kept: Record<string, unknown> = {}
-  const replacedKeys = new Set(['$ref', 'type', 'format', 'properties', 'required', 'items'])
-  for (const [key, value] of Object.entries(schema)) {
-    if (!replacedKeys.has(key)) {
-      kept[key] = value
-    }
-  }
-  return kept
-}
-
 export type NormalizeDocumentResult =
   | { ok: true; doc: OpenApiDocument }
   | { ok: false; reason: string }
