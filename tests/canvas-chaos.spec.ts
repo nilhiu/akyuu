@@ -852,7 +852,10 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await expect(userByIdTooltip).toContainText(/delete/i)
   const userByIdTooltipBox = await userByIdTooltip.boundingBox()
   expect(userByIdTooltipBox).not.toBeNull()
-  expect(userByIdTooltipBox!.x).toBeGreaterThan(sidebarBox!.x + sidebarBox!.width)
+  expect(userByIdTooltipBox!.x).toBeGreaterThanOrEqual(sidebarBox!.x + sidebarBox!.width - 2)
+  expect(userByIdTooltipBox!.x + userByIdTooltipBox!.width).toBeGreaterThan(
+    sidebarBox!.x + sidebarBox!.width,
+  )
 
   // Clicking a merged endpoint-group label selects its exact path and hovering floats its methods
   const usersHeaderBtn = v1UsersGroup.getByRole('button', { name: '/users', exact: true })

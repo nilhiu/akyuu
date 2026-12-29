@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { ShapeBackdrop, ShapeBadge } from '@/components/ExpressiveShape'
 import { HelpTooltip } from '@/components/HelpTooltip'
-import { MethodBadge, MethodDots } from '@/components/MethodBadge'
+import { MethodDots, MethodRibbon } from '@/components/MethodBadge'
 import { TEMPLATE_DRAG_TYPE, type TemplateDragData } from '@/components/dnd'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -597,8 +597,8 @@ export function Sidebar() {
         return null
       }
 
-      const left = asideRect.right + 10
-      if (window.innerWidth - left < 96) {
+      const left = asideRect.right - 1
+      if (window.innerWidth - left < 72) {
         return null
       }
 
@@ -904,11 +904,9 @@ export function Sidebar() {
               top: hoveredPreview.top,
               left: hoveredPreview.left,
             }}
-            className="m3-float-badge pointer-events-none z-50 flex max-w-[min(360px,calc(100vw-20rem))] flex-wrap items-center gap-1 rounded-full border border-border/90 bg-surface-lowest/96 px-2 py-1 shadow-lg ring-1 ring-primary/10 backdrop-blur-xs"
+            className="pointer-events-none z-50 -translate-y-1/2 overflow-hidden py-1.5 pr-2"
           >
-            {previewMethods.map((method) => (
-              <MethodBadge key={method} method={method} compact />
-            ))}
+            <MethodRibbon methods={previewMethods} className="m3-float-badge" />
           </div>,
           document.body,
         )}
