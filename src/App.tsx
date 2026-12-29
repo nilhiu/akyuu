@@ -332,13 +332,13 @@ export function App() {
                 <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[252px_minmax(0,1fr)_minmax(0,1fr)] lg:gap-3">
                   <MethodColumn path={selectedPath} selectedMethod={selectedMethod} />
                   <RequestColumn
-                    key={activeOperationKey}
+                    key={`req:${activeOperationKey}`}
                     path={selectedPath}
                     method={selectedMethod}
                     isDraggingTemplate={isDraggingTemplate}
                   />
                   <ResponsesColumn
-                    key={activeOperationKey}
+                    key={`res:${activeOperationKey}`}
                     path={selectedPath}
                     method={selectedMethod}
                     isDraggingTemplate={isDraggingTemplate}

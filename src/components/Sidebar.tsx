@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom'
 import { useDraggable } from '@dnd-kit/react'
 import { cn } from 'cn'
+import { useShallow } from 'zustand/react/shallow'
 import {
   Boxes,
   ChevronDown,
@@ -34,8 +35,7 @@ import {
   getPathKeys,
   getPathMethods,
   getTemplateEntries,
-  type OpenApiDocument,
-  type PathItemObject,
+  type HttpMethod,
 } from '@/lib/openapi'
 import {
   buildPathTree,
@@ -155,28 +155,29 @@ interface HoveredMethodRibbonHandle {
 }
 
 const RIBBON_SHADOW_PAD_Y = 4
+const EMPTY_METHODS: HttpMethod[] = []
 
 function HoveredMethodRibbon({
   ref,
   asideRef,
   scrollRef,
-  paths,
+  methodsByPath,
   suppressed,
 }: {
   ref: Ref<HoveredMethodRibbonHandle>
   asideRef: RefObject<HTMLElement | null>
   scrollRef: RefObject<HTMLDivElement | null>
-  paths: Record<string, PathItemObject>
+  methodsByPath: Record<string, HttpMethod[]>
   suppressed: boolean
 }) {
   const [hoveredPreview, setHoveredPreview] = useState<HoveredMethodPreview | null>(null)
-  const pathsRef = useRef(paths)
+  const methodsByPathRef = useRef(methodsByPath)
   const suppressedRef = useRef(suppressed)
 
   useEffect(() => {
-    pathsRef.current = paths
+    methodsByPathRef.current = methodsByPath
     suppressedRef.current = suppressed
-  }, [paths, suppressed])
+  }, [methodsByPath, suppressed])
 
   const computePreviewPosition = useCallback(
     (
@@ -211,7 +212,7 @@ function HoveredMethodRibbon({
     () => ({
       show(path: string, rowEl: HTMLElement) {
         if (suppressedRef.current) return
-        const methods = getPathMethods(pathsRef.current[path])
+        const methods = methodsByPathRef.current[path] ?? EMPTY_METHODS
         if (methods.length === 0) {
           setHoveredPreview(null)
           return
@@ -289,7 +290,7 @@ function HoveredMethodRibbon({
   }, [computePreviewPosition, hoveredRowEl, scrollRef])
 
   const previewMethods =
-    hoveredPreview && !suppressed ? getPathMethods(paths[hoveredPreview.path]) : []
+    hoveredPreview && !suppressed ? (methodsByPath[hoveredPreview.path] ?? EMPTY_METHODS) : EMPTY_METHODS
 
   if (!hoveredPreview || previewMethods.length === 0) {
     return null
@@ -331,7 +332,7 @@ function isFocusVisibleEvent(target: EventTarget | null): boolean {
 
 function PathTreeNodes({
   nodes,
-  paths,
+  methodsByPath,
   depth,
   activeView,
   selectedPath,
@@ -349,7 +350,7 @@ function PathTreeNodes({
   onLeavePath,
 }: {
   nodes: PathTreeNode[]
-  paths: Record<string, PathItemObject>
+  methodsByPath: Record<string, HttpMethod[]>
   depth: number
   activeView: 'path' | 'template'
   selectedPath: string | null
@@ -379,7 +380,7 @@ function PathTreeNodes({
     >
       {nodes.map((node) => {
         if (node.kind === 'path') {
-          const methods = getPathMethods(paths[node.path])
+          const methods = methodsByPath[node.path] ?? EMPTY_METHODS
           const isSelected = activeView === 'path' && selectedPath === node.path
           return (
             <div
@@ -453,7 +454,7 @@ function PathTreeNodes({
         const isCollapsed = Boolean(collapsedPrefixes[node.prefix])
         const isEditing = editingGroupPrefix === node.prefix
         const exactPath = node.exactPath
-        const exactMethods = exactPath ? getPathMethods(paths[exactPath]) : []
+        const exactMethods = exactPath ? (methodsByPath[exactPath] ?? EMPTY_METHODS) : EMPTY_METHODS
         const isExactSelected =
           exactPath !== undefined && activeView === 'path' && selectedPath === exactPath
         const containsSelected =
@@ -645,7 +646,7 @@ function PathTreeNodes({
               {!isCollapsed && (
                 <PathTreeNodes
                   nodes={node.children}
-                  paths={paths}
+                  methodsByPath={methodsByPath}
                   depth={depth + 1}
                   activeView={activeView}
                   selectedPath={selectedPath}
@@ -746,28 +747,30 @@ function DraggableTemplateItem({
 }
 
 const TemplatesSection = memo(function TemplatesSection({
-  doc,
   activeTemplateName,
   onAddTemplate,
   onSelectTemplate,
   onDeleteTemplate,
 }: {
-  doc: OpenApiDocument
   activeTemplateName: string | null
   onAddTemplate: () => void
   onSelectTemplate: (name: string) => void
   onDeleteTemplate: (name: string) => void
 }) {
+  const paths = useDraftStore((s) => s.doc.paths)
+  const schemas = useDraftStore((s) => s.doc.components?.schemas)
+
   const templateItems = useMemo(() => {
-    const entries = getTemplateEntries(doc)
+    const docSlice = { paths, components: { schemas } }
+    const entries = getTemplateEntries(docSlice)
     if (entries.length === 0) return []
-    const usageCounts = countSchemaRefUsages(doc)
+    const usageCounts = countSchemaRefUsages(docSlice)
     return entries.map(([name, schema]) => ({
       name,
       schemaBrief: describeSchemaBrief(schema),
       usageCount: usageCounts.get(name) ?? 0,
     }))
-  }, [doc])
+  }, [paths, schemas])
 
   return (
     <section aria-label="Templates" className="flex-1 p-3.5">
@@ -830,7 +833,16 @@ const TemplatesSection = memo(function TemplatesSection({
 })
 
 export function Sidebar() {
-  const doc = useDraftStore((s) => s.doc)
+  const pathKeys = useDraftStore(useShallow((s) => getPathKeys(s.doc.paths)))
+  const pathMethodMap = useDraftStore(
+    useShallow((s) => {
+      const result: Record<string, string> = {}
+      for (const path of getPathKeys(s.doc.paths)) {
+        result[path] = getPathMethods(s.doc.paths[path]).join(',')
+      }
+      return result
+    }),
+  )
   const activeView = useDraftStore((s) => s.activeView)
   const selectedPath = useDraftStore((s) => s.selectedPath)
   const selectedTemplate = useDraftStore((s) => s.selectedTemplate)
@@ -850,8 +862,14 @@ export function Sidebar() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const ribbonRef = useRef<HoveredMethodRibbonHandle>(null)
 
-  const pathKeys = useMemo(() => getPathKeys(doc.paths), [doc.paths])
   const pathTree = useMemo(() => buildPathTree(pathKeys), [pathKeys])
+  const methodsByPath = useMemo(() => {
+    const result: Record<string, HttpMethod[]> = {}
+    for (const [path, joined] of Object.entries(pathMethodMap)) {
+      result[path] = joined ? (joined.split(',') as HttpMethod[]) : EMPTY_METHODS
+    }
+    return result
+  }, [pathMethodMap])
 
   const handleHoverPath = useCallback((path: string, rowEl: HTMLElement) => {
     ribbonRef.current?.show(path, rowEl)
@@ -998,7 +1016,7 @@ export function Sidebar() {
         ) : (
           <PathTreeNodes
             nodes={pathTree}
-            paths={doc.paths}
+            methodsByPath={methodsByPath}
             depth={0}
             activeView={activeView}
             selectedPath={selectedPath}
@@ -1020,7 +1038,6 @@ export function Sidebar() {
 
         {/* Schema Templates ($ref) section */}
         <TemplatesSection
-          doc={doc}
           activeTemplateName={activeTemplateName}
           onAddTemplate={handleAddTemplate}
           onSelectTemplate={selectTemplate}
@@ -1032,7 +1049,7 @@ export function Sidebar() {
         ref={ribbonRef}
         asideRef={asideRef}
         scrollRef={scrollRef}
-        paths={doc.paths}
+        methodsByPath={methodsByPath}
         suppressed={editingGroupPrefix !== null}
       />
     </aside>

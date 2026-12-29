@@ -4,22 +4,35 @@ import { ExpandableYamlPreview } from '@/components/ExpandableYamlPreview'
 import { ShapeBadge } from '@/components/ExpressiveShape'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { ResolvedComponentEntry } from '@/lib/openapi'
+import {
+  resolveComponentRequestBody,
+  resolveComponentResponse,
+  type RequestBodyObject,
+  type ResolvedComponentEntry,
+  type ResponseObject,
+} from '@/lib/openapi'
 import { schemaToExampleYaml } from '@/lib/schemaYaml'
 import { useDraftStore } from '@/lib/store'
 
-export function ComponentRefPreview<
-  T extends { description?: string; required?: boolean },
->({
-  resolved,
-  sectionLabel,
+export function ComponentRefPreview({
+  section,
+  refValue,
   preservedNote,
 }: {
-  resolved: ResolvedComponentEntry<T>
-  sectionLabel: string
+  section: 'responses' | 'requestBodies'
+  refValue: string
   preservedNote: string
 }) {
+  const components = useDraftStore((s) => s.doc.components)
   const selectTemplate = useDraftStore((s) => s.selectTemplate)
+
+  const resolved = useMemo<ResolvedComponentEntry<ResponseObject | RequestBodyObject>>(
+    () =>
+      section === 'responses'
+        ? resolveComponentResponse({ components }, refValue)
+        : resolveComponentRequestBody({ components }, refValue),
+    [components, section, refValue],
+  )
 
   const previewYaml = useMemo(() => {
     if (resolved.linkedSchema) {
@@ -64,7 +77,7 @@ export function ComponentRefPreview<
             <p className="font-mono text-xs font-bold break-words text-foreground">
               {resolved.name ?? resolved.ref}
             </p>
-            {resolved.target?.required && (
+            {resolved.target?.required === true && (
               <Badge variant="tertiary" className="text-[10px]">
                 required
               </Badge>
@@ -79,14 +92,14 @@ export function ComponentRefPreview<
 
       {resolved.missing && (
         <p className="rounded-2xl border border-sleeve/50 bg-sleeve-container/60 px-2.5 py-1.5 text-[11px] text-on-sleeve-container">
-          Component not found in <code className="font-mono">components.{sectionLabel}</code>.
+          Component not found in <code className="font-mono">components.{section}</code>.
         </p>
       )}
 
       {resolved.cyclic && (
         <p className="rounded-2xl border border-sleeve/50 bg-sleeve-container/60 px-2.5 py-1.5 text-[11px] text-on-sleeve-container">
           Cyclic <code className="font-mono">$ref</code> chain detected in{' '}
-          <code className="font-mono">components.{sectionLabel}</code>.
+          <code className="font-mono">components.{section}</code>.
         </p>
       )}
 

@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   collectReferencedTemplates,
+  extractSchemaExample,
   getExampleAtOwner,
   getSchemaAtOwner,
   getTemplateEntries,
@@ -125,7 +126,9 @@ export function SchemaEditor({
   allowRootRef?: boolean
   dropZoneLabel: string
 }) {
-  const doc = useDraftStore((s) => s.doc)
+  const schema = useDraftStore((s) => getSchemaAtOwner(s.doc, owner))
+  const example = useDraftStore((s) => getExampleAtOwner(s.doc, owner))
+  const schemas = useDraftStore((s) => s.doc.components?.schemas)
   const applySchemaYaml = useDraftStore((s) => s.applySchemaYaml)
   const addTemplate = useDraftStore((s) => s.addTemplate)
   const linkSchemaRef = useDraftStore((s) => s.linkSchemaRef)
@@ -136,9 +139,6 @@ export function SchemaEditor({
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
 
   const ownerId = ownerKey(owner)
-  const schema = getSchemaAtOwner(doc, owner)
-  const example = getExampleAtOwner(doc, owner)
-  const externalYaml = useMemo(() => schemaToExampleYaml(schema, example), [schema, example])
 
   const [localEdit, setLocalEdit] = useState<{
     ownerId: string
@@ -161,6 +161,12 @@ export function SchemaEditor({
     localEdit.ownerId === ownerId &&
     localEdit.syncedSchema === schema &&
     localEdit.syncedExample === example
+
+  // Skip AST re-serialization while typing valid YAML; displayText uses localEdit.text directly
+  const externalYaml = useMemo(
+    () => (isLocalCurrent ? '' : schemaToExampleYaml(schema, example)),
+    [isLocalCurrent, schema, example],
+  )
 
   const displayText = isLocalCurrent ? localEdit.text : externalYaml
   const parseError = isLocalCurrent ? localEdit.error : null
@@ -254,25 +260,26 @@ export function SchemaEditor({
     data: yamlDropData,
   })
 
-  const templateEntries = getTemplateEntries(doc)
+  const componentsSlice = useMemo(() => ({ components: { schemas } }), [schemas])
+  const templateEntries = getTemplateEntries(componentsSlice)
   const linkedRefName = parseSchemaRef(schema?.$ref)
-  const dangling = isDanglingSchemaRef(doc, schema)
-  const rawLinkedTemplate = linkedRefName ? doc.components?.schemas?.[linkedRefName] : undefined
+  const dangling = isDanglingSchemaRef(componentsSlice, schema)
+  const rawLinkedTemplate = linkedRefName ? schemas?.[linkedRefName] : undefined
   const linkedTemplate = isPlainRecord(rawLinkedTemplate) ? rawLinkedTemplate : undefined
   const linkedPreviewYaml = useMemo(() => {
     if (!linkedTemplate) return ''
-    const linkedExample =
-      Array.isArray(linkedTemplate.examples) && linkedTemplate.examples.length > 0
-        ? linkedTemplate.examples[0]
-        : linkedTemplate.example
-    return schemaToExampleYaml(linkedTemplate, linkedExample)
+    return schemaToExampleYaml(linkedTemplate, extractSchemaExample(linkedTemplate))
   }, [linkedTemplate])
   const referencedTemplates = useMemo(
-    () => collectReferencedTemplates(doc, schema),
-    [doc, schema],
+    () => collectReferencedTemplates(componentsSlice, schema),
+    [componentsSlice, schema],
   )
   const fieldCounts = useMemo(() => countSchemaFields(schema), [schema])
   const highlightedLines = useMemo(() => tokenizeYamlLines(displayText), [displayText])
+  const schemaJsonPreview = useMemo(
+    () => (showSchemaPreview && schema ? JSON.stringify(schema, null, 2) : null),
+    [showSchemaPreview, schema],
+  )
 
   const minRows = owner.kind === 'template' ? 8 : 5
   const maxRows = owner.kind === 'template' ? 28 : 18
@@ -500,8 +507,6 @@ export function SchemaEditor({
     )
   }
 
-  const schemaJsonPreview = schema ? JSON.stringify(schema, null, 2) : null
-
   return (
     <div className="space-y-2.5">
       {allowRootRef && (
@@ -689,7 +694,7 @@ export function SchemaEditor({
               >
                 !opt
               </button>
-              {schemaJsonPreview && (
+              {schema && (
                 <button
                   type="button"
                   aria-label="Preview OpenAPI schema"

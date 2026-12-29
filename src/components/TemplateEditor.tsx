@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { ArrowLeft, Boxes, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
 import { ShapeBadge } from '@/components/ExpressiveShape'
@@ -16,7 +17,8 @@ export function TemplateEditor({
   name: string
   isDraggingTemplate: boolean
 }) {
-  const doc = useDraftStore((s) => s.doc)
+  const paths = useDraftStore((s) => s.doc.paths)
+  const schemas = useDraftStore((s) => s.doc.components?.schemas)
   const selectedPath = useDraftStore((s) => s.selectedPath)
   const renameTemplate = useDraftStore((s) => s.renameTemplate)
   const updateTemplateDescription = useDraftStore((s) => s.updateTemplateDescription)
@@ -26,11 +28,15 @@ export function TemplateEditor({
   const selectTemplate = useDraftStore((s) => s.selectTemplate)
   const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
 
-  const schema = doc.components?.schemas?.[name]
-  if (!isPlainRecord(schema)) return null
+  const rawSchema = schemas?.[name]
+  const schema = isPlainRecord(rawSchema) ? rawSchema : undefined
+  const usages = useMemo(
+    () => (schema ? findSchemaRefUsages({ paths, components: { schemas } }, name) : []),
+    [paths, schemas, name, schema],
+  )
+  const fallbackPath = selectedPath ?? getPathKeys(paths)[0] ?? null
 
-  const usages = findSchemaRefUsages(doc, name)
-  const fallbackPath = selectedPath ?? getPathKeys(doc.paths)[0] ?? null
+  if (!schema) return null
 
   return (
     <section

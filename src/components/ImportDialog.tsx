@@ -1,4 +1,5 @@
 import {
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -84,10 +85,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
+  const deferredRawText = useDeferredValue(rawText)
+  const isParseStale = deferredRawText !== rawText
+
   const parsed = useMemo<ParseImportResult | null>(() => {
-    if (fileError || rawText.trim().length === 0) return null
-    return parseImportedSpec(rawText)
-  }, [rawText, fileError])
+    if (fileError || deferredRawText.trim().length === 0) return null
+    return parseImportedSpec(deferredRawText)
+  }, [deferredRawText, fileError])
 
   const loadFile = async (file: File) => {
     setFileError(null)
@@ -158,7 +162,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   }
 
   const handleImport = () => {
-    if (fileError || !parsed || !parsed.ok) return
+    if (fileError || isParseStale || !parsed || !parsed.ok) return
     importDocument(parsed.doc)
     onClose()
   }
@@ -169,7 +173,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const canImport = Boolean(!fileError && parsed && parsed.ok)
+  const canImport = Boolean(!fileError && !isParseStale && parsed && parsed.ok)
   const hasAnyInput = rawText.length > 0 || sourceFile !== null || fileError !== null
 
   return (

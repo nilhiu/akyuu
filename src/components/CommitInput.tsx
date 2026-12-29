@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { cn } from 'cn'
 import { Input } from '@/components/ui/input'
 import type { RenameResult } from '@/lib/store'
@@ -20,12 +20,24 @@ export function CommitInput({
   className,
   inputClassName,
 }: CommitInputProps) {
+  const [prevValue, setPrevValue] = useState(value)
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const skipNextBlurRef = useRef(false)
+
+  if (value !== prevValue) {
+    setPrevValue(value)
+    setDraft(null)
+    setError(null)
+  }
 
   const displayValue = draft ?? value
 
   const commit = () => {
+    if (skipNextBlurRef.current) {
+      skipNextBlurRef.current = false
+      return
+    }
     if (draft === null) return
     const result = onCommit(draft)
     if (result.ok) {
@@ -35,6 +47,8 @@ export function CommitInput({
       setError('Cannot be empty')
     } else if (result.reason === 'duplicate') {
       setError('Already exists')
+    } else if (result.reason === 'reserved') {
+      setError('Cannot start with x-')
     } else {
       setDraft(null)
       setError(null)
@@ -57,10 +71,10 @@ export function CommitInput({
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault()
-            commit()
             e.currentTarget.blur()
           } else if (e.key === 'Escape') {
             e.preventDefault()
+            skipNextBlurRef.current = true
             setDraft(null)
             setError(null)
             e.currentTarget.blur()
