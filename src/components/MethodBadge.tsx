@@ -63,25 +63,35 @@ export function MethodDots({
   )
 }
 
-// Powerlevel10k-style chained half-pill ribbon emerging directly from the hovered path pill's right curve
+// Powerlevel10k-style chained half-pill ribbon matching the hovered path pill's exact height & curve
 export function MethodRibbon({
   methods,
+  height,
+  curveRadius,
   className,
 }: {
   methods: HttpMethod[]
+  height: number
+  curveRadius: number
   className?: string
 }) {
   if (methods.length === 0) return null
+  const overlap = Math.round(curveRadius)
   return (
     <div className={cn('inline-flex items-center drop-shadow-sm', className)}>
       {methods.map((method, index) => (
         <span
           key={method}
-          style={{ zIndex: methods.length - index }}
+          style={{
+            height,
+            zIndex: methods.length - index,
+            marginLeft: index === 0 ? 0 : -overlap,
+            paddingLeft: overlap + (index === 0 ? 6 : 8),
+            paddingRight: 11,
+          }}
           className={cn(
-            'relative inline-flex shrink-0 items-center justify-center rounded-l-none rounded-r-full border-y border-r py-0.5 font-mono text-[10px] leading-4 font-bold tracking-tight uppercase',
-            index === 0 ? 'pr-2.5 pl-3' : '-ml-2.5 pr-2.5 pl-4',
-            index < methods.length - 1 && 'shadow-[2px_0_4px_-1px_rgba(0,0,0,0.16)]',
+            'relative inline-flex shrink-0 items-center justify-center rounded-l-none rounded-r-full border-y border-r font-mono text-[11px] leading-none font-bold tracking-tight uppercase',
+            index < methods.length - 1 && 'shadow-[2px_0_5px_-1px_rgba(0,0,0,0.16)]',
             METHOD_CLASSES[method],
           )}
         >

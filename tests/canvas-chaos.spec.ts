@@ -855,7 +855,7 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await expect(userByIdTooltip).toContainText(/delete/i)
   const userByIdTooltipBox = await userByIdTooltip.boundingBox()
   expect(userByIdTooltipBox).not.toBeNull()
-  expect(userByIdTooltipBox!.x).toBeGreaterThanOrEqual(rowBox!.x + rowBox!.width - 8)
+  expect(userByIdTooltipBox!.x).toBeGreaterThanOrEqual(rowBox!.x + rowBox!.width - 20)
   expect(userByIdTooltipBox!.x).toBeLessThanOrEqual(rowBox!.x + rowBox!.width)
   expect(userByIdTooltipBox!.x + userByIdTooltipBox!.width).toBeGreaterThan(
     sidebarBox!.x + sidebarBox!.width,

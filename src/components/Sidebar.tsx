@@ -133,10 +133,11 @@ interface HoveredMethodPreview {
   rowEl: HTMLElement
   top: number
   left: number
+  height: number
   curveRadius: number
 }
 
-const RIBBON_CURVE_OVERLAP_PX = 6
+const RIBBON_SHADOW_PAD_Y = 4
 
 const HOVER_ACTIONS_REVEAL_CLASS =
   'pointer-events-none absolute right-1 flex items-center gap-0.5 rounded-r-[14px] pl-4 opacity-0 transition-opacity duration-150 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:bg-none [@media(hover:none)]:bg-transparent [@media(hover:none)]:pl-0 [@media(hover:none)]:opacity-100'
@@ -217,7 +218,7 @@ function PathTreeNodes({
                 'm3-morph-card group/row relative flex items-center justify-between gap-1.5 border px-2 py-1.5',
                 isSelected
                   ? 'rounded-[18px] border-primary/45 bg-primary-container text-on-primary-container shadow-xs'
-                  : 'rounded-[12px] border-transparent bg-surface-lowest/55 hover:rounded-[16px] hover:border-primary/25 hover:bg-surface-lowest',
+                  : 'rounded-[12px] border-transparent bg-surface-lowest/55 hover:rounded-[18px] hover:border-primary/25 hover:bg-surface-lowest',
               )}
             >
               <button
@@ -310,9 +311,9 @@ function PathTreeNodes({
                   isExactSelected
                     ? 'rounded-[18px] border-primary/45 bg-primary-container text-on-primary-container shadow-xs'
                     : isCollapsedWithSelectedChild
-                      ? 'rounded-[16px] border-primary/35 bg-primary-container/65 text-on-primary-container'
+                      ? 'rounded-[18px] border-primary/35 bg-primary-container/65 text-on-primary-container'
                       : exactPath
-                        ? 'rounded-[12px] border-transparent hover:rounded-[16px] hover:border-primary/25 hover:bg-surface-lowest'
+                        ? 'rounded-[12px] border-transparent hover:rounded-[18px] hover:border-primary/25 hover:bg-surface-lowest'
                         : 'rounded-[12px] border-transparent hover:rounded-[16px] hover:border-border/80 hover:bg-surface-lowest/85',
                 )}
               >
@@ -587,7 +588,9 @@ export function Sidebar() {
   const templateEntries = getTemplateEntries(doc)
 
   const computePreviewPosition = useCallback(
-    (rowEl: HTMLElement): { top: number; left: number; curveRadius: number } | null => {
+    (
+      rowEl: HTMLElement,
+    ): { top: number; left: number; height: number; curveRadius: number } | null => {
       const asideEl = asideRef.current
       const scrollEl = scrollRef.current
       if (!asideEl || !scrollEl || !rowEl.isConnected) return null
@@ -599,14 +602,15 @@ export function Sidebar() {
         return null
       }
 
-      const left = rowRect.right - RIBBON_CURVE_OVERLAP_PX
       if (window.innerWidth - rowRect.right < 56) {
         return null
       }
 
-      const curveRadius = Math.min(18, rowRect.height / 2)
-      const top = Math.min(Math.max(rowRect.top + rowRect.height / 2, 20), window.innerHeight - 20)
-      return { top, left, curveRadius }
+      const height = rowRect.height
+      const curveRadius = Math.min(18, height / 2)
+      const left = rowRect.right - curveRadius
+      const top = rowRect.top - RIBBON_SHADOW_PAD_Y
+      return { top, left, height, curveRadius }
     },
     [],
   )
@@ -629,6 +633,7 @@ export function Sidebar() {
         rowEl,
         top: pos.top,
         left: pos.left,
+        height: pos.height,
         curveRadius: pos.curveRadius,
       })
     },
@@ -655,6 +660,7 @@ export function Sidebar() {
                 ...current,
                 top: pos.top,
                 left: pos.left,
+                height: pos.height,
                 curveRadius: pos.curveRadius,
               }
             : current,
@@ -917,12 +923,19 @@ export function Sidebar() {
               position: 'fixed',
               top: hoveredPreview.top,
               left: hoveredPreview.left,
-              maskImage: `radial-gradient(circle at ${-(hoveredPreview.curveRadius - RIBBON_CURVE_OVERLAP_PX)}px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
-              WebkitMaskImage: `radial-gradient(circle at ${-(hoveredPreview.curveRadius - RIBBON_CURVE_OVERLAP_PX)}px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
+              paddingTop: RIBBON_SHADOW_PAD_Y,
+              paddingBottom: RIBBON_SHADOW_PAD_Y,
+              maskImage: `radial-gradient(circle at 0px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
+              WebkitMaskImage: `radial-gradient(circle at 0px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
             }}
-            className="pointer-events-none z-50 -translate-y-1/2 overflow-hidden py-1.5 pr-2"
+            className="pointer-events-none z-50 overflow-hidden pr-2"
           >
-            <MethodRibbon methods={previewMethods} className="m3-float-badge" />
+            <MethodRibbon
+              methods={previewMethods}
+              height={hoveredPreview.height}
+              curveRadius={hoveredPreview.curveRadius}
+              className="m3-float-badge"
+            />
           </div>,
           document.body,
         )}
