@@ -133,7 +133,10 @@ interface HoveredMethodPreview {
   rowEl: HTMLElement
   top: number
   left: number
+  curveRadius: number
 }
+
+const RIBBON_CURVE_OVERLAP_PX = 6
 
 const HOVER_ACTIONS_REVEAL_CLASS =
   'pointer-events-none absolute right-1 flex items-center gap-0.5 rounded-r-[14px] pl-4 opacity-0 transition-opacity duration-150 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:bg-none [@media(hover:none)]:bg-transparent [@media(hover:none)]:pl-0 [@media(hover:none)]:opacity-100'
@@ -584,26 +587,26 @@ export function Sidebar() {
   const templateEntries = getTemplateEntries(doc)
 
   const computePreviewPosition = useCallback(
-    (rowEl: HTMLElement): { top: number; left: number } | null => {
+    (rowEl: HTMLElement): { top: number; left: number; curveRadius: number } | null => {
       const asideEl = asideRef.current
       const scrollEl = scrollRef.current
       if (!asideEl || !scrollEl || !rowEl.isConnected) return null
 
       const rowRect = rowEl.getBoundingClientRect()
-      const asideRect = asideEl.getBoundingClientRect()
       const scrollRect = scrollEl.getBoundingClientRect()
 
       if (rowRect.bottom <= scrollRect.top + 4 || rowRect.top >= scrollRect.bottom - 4) {
         return null
       }
 
-      const left = asideRect.right - 1
-      if (window.innerWidth - left < 72) {
+      const left = rowRect.right - RIBBON_CURVE_OVERLAP_PX
+      if (window.innerWidth - rowRect.right < 56) {
         return null
       }
 
+      const curveRadius = Math.min(18, rowRect.height / 2)
       const top = Math.min(Math.max(rowRect.top + rowRect.height / 2, 20), window.innerHeight - 20)
-      return { top, left }
+      return { top, left, curveRadius }
     },
     [],
   )
@@ -621,7 +624,13 @@ export function Sidebar() {
         setHoveredPreview(null)
         return
       }
-      setHoveredPreview({ path, rowEl, top: pos.top, left: pos.left })
+      setHoveredPreview({
+        path,
+        rowEl,
+        top: pos.top,
+        left: pos.left,
+        curveRadius: pos.curveRadius,
+      })
     },
     [computePreviewPosition, doc.paths, editingGroupPrefix],
   )
@@ -642,7 +651,12 @@ export function Sidebar() {
       } else {
         setHoveredPreview((current) =>
           current && current.rowEl === hoveredRowEl
-            ? { ...current, top: pos.top, left: pos.left }
+            ? {
+                ...current,
+                top: pos.top,
+                left: pos.left,
+                curveRadius: pos.curveRadius,
+              }
             : current,
         )
       }
@@ -903,6 +917,8 @@ export function Sidebar() {
               position: 'fixed',
               top: hoveredPreview.top,
               left: hoveredPreview.left,
+              maskImage: `radial-gradient(circle at ${-(hoveredPreview.curveRadius - RIBBON_CURVE_OVERLAP_PX)}px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
+              WebkitMaskImage: `radial-gradient(circle at ${-(hoveredPreview.curveRadius - RIBBON_CURVE_OVERLAP_PX)}px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
             }}
             className="pointer-events-none z-50 -translate-y-1/2 overflow-hidden py-1.5 pr-2"
           >

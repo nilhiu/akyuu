@@ -837,14 +837,17 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await expect(v1UsersGroup.getByRole('button', { name: '/', exact: true })).toHaveCount(0)
   await expect(v1PostsGroup.getByRole('button', { name: '/', exact: true })).toHaveCount(0)
 
+  const userByIdRow = v1UsersGroup.getByRole('listitem').first()
   const userByIdBtn = v1UsersGroup.getByRole('button', { name: /^\/\{id\}(\s|$)/ })
   await expect(userByIdBtn).toHaveAttribute('title', '/api/v1/users/{id}')
   await userByIdBtn.click()
   await expect(page.getByLabel('Active path', { exact: true })).toHaveValue('/api/v1/users/{id}')
 
-  // Hovering a path floats expanded method badges cleanly outside the right edge of the sidebar
+  // Hovering a path reveals chained half-pill method badges emerging directly from the path pill's right curve
   const sidebarBox = await sidebar.boundingBox()
+  const rowBox = await userByIdRow.boundingBox()
   expect(sidebarBox).not.toBeNull()
+  expect(rowBox).not.toBeNull()
   await userByIdBtn.hover()
   const userByIdTooltip = page.getByRole('tooltip', { name: 'Methods for /api/v1/users/{id}' })
   await expect(userByIdTooltip).toBeVisible()
@@ -852,7 +855,8 @@ test('auto-groups nested API paths in the sidebar with collapse, add-in-group, b
   await expect(userByIdTooltip).toContainText(/delete/i)
   const userByIdTooltipBox = await userByIdTooltip.boundingBox()
   expect(userByIdTooltipBox).not.toBeNull()
-  expect(userByIdTooltipBox!.x).toBeGreaterThanOrEqual(sidebarBox!.x + sidebarBox!.width - 2)
+  expect(userByIdTooltipBox!.x).toBeGreaterThanOrEqual(rowBox!.x + rowBox!.width - 8)
+  expect(userByIdTooltipBox!.x).toBeLessThanOrEqual(rowBox!.x + rowBox!.width)
   expect(userByIdTooltipBox!.x + userByIdTooltipBox!.width).toBeGreaterThan(
     sidebarBox!.x + sidebarBox!.width,
   )

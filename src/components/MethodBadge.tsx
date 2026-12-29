@@ -63,7 +63,7 @@ export function MethodDots({
   )
 }
 
-// Powerlevel10k-style chained half-pill ribbon emerging flush from the sidebar's right edge
+// Powerlevel10k-style chained half-pill ribbon emerging directly from the hovered path pill's right curve
 export function MethodRibbon({
   methods,
   className,
@@ -80,7 +80,7 @@ export function MethodRibbon({
           style={{ zIndex: methods.length - index }}
           className={cn(
             'relative inline-flex shrink-0 items-center justify-center rounded-l-none rounded-r-full border-y border-r py-0.5 font-mono text-[10px] leading-4 font-bold tracking-tight uppercase',
-            index === 0 ? 'pr-2.5 pl-2' : '-ml-2.5 pr-2.5 pl-4',
+            index === 0 ? 'pr-2.5 pl-3' : '-ml-2.5 pr-2.5 pl-4',
             index < methods.length - 1 && 'shadow-[2px_0_4px_-1px_rgba(0,0,0,0.16)]',
             METHOD_CLASSES[method],
           )}
