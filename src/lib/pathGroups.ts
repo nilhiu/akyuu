@@ -1,3 +1,5 @@
+import { getPathKeys } from './openapi'
+
 export interface PathTreeLeaf {
   kind: 'path'
   path: string
@@ -193,7 +195,7 @@ export function planGroupPrefixRename(
   }
 
   const allKeys = Object.keys(paths)
-  const matchingKeys = allKeys.filter((key) =>
+  const matchingKeys = getPathKeys(paths).filter((key) =>
     startsWithSegments(splitPathSegments(key), oldSegments),
   )
   if (matchingKeys.length === 0) {
