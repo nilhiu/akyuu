@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { useDraggable } from '@dnd-kit/react'
 import { cn } from 'cn'
@@ -20,10 +30,11 @@ import { TEMPLATE_DRAG_TYPE, type TemplateDragData } from '@/components/dnd'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
-  findSchemaRefUsages,
+  countSchemaRefUsages,
   getPathKeys,
   getPathMethods,
   getTemplateEntries,
+  type OpenApiDocument,
   type PathItemObject,
 } from '@/lib/openapi'
 import {
@@ -137,7 +148,179 @@ interface HoveredMethodPreview {
   curveRadius: number
 }
 
+interface HoveredMethodRibbonHandle {
+  show: (path: string, rowEl: HTMLElement) => void
+  hide: (path: string) => void
+  clear: () => void
+}
+
 const RIBBON_SHADOW_PAD_Y = 4
+
+function HoveredMethodRibbon({
+  ref,
+  asideRef,
+  scrollRef,
+  paths,
+  suppressed,
+}: {
+  ref: Ref<HoveredMethodRibbonHandle>
+  asideRef: RefObject<HTMLElement | null>
+  scrollRef: RefObject<HTMLDivElement | null>
+  paths: Record<string, PathItemObject>
+  suppressed: boolean
+}) {
+  const [hoveredPreview, setHoveredPreview] = useState<HoveredMethodPreview | null>(null)
+  const pathsRef = useRef(paths)
+  const suppressedRef = useRef(suppressed)
+
+  useEffect(() => {
+    pathsRef.current = paths
+    suppressedRef.current = suppressed
+  }, [paths, suppressed])
+
+  const computePreviewPosition = useCallback(
+    (
+      rowEl: HTMLElement,
+    ): { top: number; left: number; height: number; curveRadius: number } | null => {
+      const asideEl = asideRef.current
+      const scrollEl = scrollRef.current
+      if (!asideEl || !scrollEl || !rowEl.isConnected) return null
+
+      const rowRect = rowEl.getBoundingClientRect()
+      const scrollRect = scrollEl.getBoundingClientRect()
+
+      if (rowRect.bottom <= scrollRect.top + 4 || rowRect.top >= scrollRect.bottom - 4) {
+        return null
+      }
+
+      if (window.innerWidth - rowRect.right < 56) {
+        return null
+      }
+
+      const height = rowRect.height
+      const curveRadius = Math.min(18, height / 2)
+      const left = rowRect.right - curveRadius
+      const top = rowRect.top - RIBBON_SHADOW_PAD_Y
+      return { top, left, height, curveRadius }
+    },
+    [asideRef, scrollRef],
+  )
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      show(path: string, rowEl: HTMLElement) {
+        if (suppressedRef.current) return
+        const methods = getPathMethods(pathsRef.current[path])
+        if (methods.length === 0) {
+          setHoveredPreview(null)
+          return
+        }
+        const pos = computePreviewPosition(rowEl)
+        if (!pos) {
+          setHoveredPreview(null)
+          return
+        }
+        setHoveredPreview({
+          path,
+          rowEl,
+          top: pos.top,
+          left: pos.left,
+          height: pos.height,
+          curveRadius: pos.curveRadius,
+        })
+      },
+      hide(path: string) {
+        setHoveredPreview((current) => (current?.path === path ? null : current))
+      },
+      clear() {
+        setHoveredPreview(null)
+      },
+    }),
+    [computePreviewPosition],
+  )
+
+  const hoveredRowEl = hoveredPreview?.rowEl ?? null
+
+  useEffect(() => {
+    if (!hoveredRowEl) return
+
+    const syncOrDismiss = () => {
+      const pos = computePreviewPosition(hoveredRowEl)
+      if (!pos) {
+        setHoveredPreview(null)
+      } else {
+        setHoveredPreview((current) =>
+          current && current.rowEl === hoveredRowEl
+            ? {
+                ...current,
+                top: pos.top,
+                left: pos.left,
+                height: pos.height,
+                curveRadius: pos.curveRadius,
+              }
+            : current,
+        )
+      }
+    }
+
+    const dismiss = () => {
+      setHoveredPreview(null)
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        dismiss()
+      }
+    }
+
+    const scrollEl = scrollRef.current
+    scrollEl?.addEventListener('scroll', syncOrDismiss, { passive: true })
+    window.addEventListener('resize', syncOrDismiss, { passive: true })
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('blur', dismiss)
+
+    return () => {
+      scrollEl?.removeEventListener('scroll', syncOrDismiss)
+      window.removeEventListener('resize', syncOrDismiss)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('blur', dismiss)
+    }
+  }, [computePreviewPosition, hoveredRowEl, scrollRef])
+
+  const previewMethods =
+    hoveredPreview && !suppressed ? getPathMethods(paths[hoveredPreview.path]) : []
+
+  if (!hoveredPreview || previewMethods.length === 0) {
+    return null
+  }
+
+  return createPortal(
+    <div
+      key={hoveredPreview.path}
+      role="tooltip"
+      aria-label={`Methods for ${hoveredPreview.path}`}
+      style={{
+        position: 'fixed',
+        top: hoveredPreview.top,
+        left: hoveredPreview.left,
+        paddingTop: RIBBON_SHADOW_PAD_Y,
+        paddingBottom: RIBBON_SHADOW_PAD_Y,
+        maskImage: `radial-gradient(circle at 0px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
+        WebkitMaskImage: `radial-gradient(circle at 0px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
+      }}
+      className="pointer-events-none z-50 overflow-hidden pr-2"
+    >
+      <MethodRibbon
+        methods={previewMethods}
+        height={hoveredPreview.height}
+        curveRadius={hoveredPreview.curveRadius}
+        className="m3-float-badge"
+      />
+    </div>,
+    document.body,
+  )
+}
 
 const HOVER_ACTIONS_REVEAL_CLASS =
   'pointer-events-none absolute right-1 flex items-center gap-0.5 rounded-r-[14px] pl-4 opacity-0 transition-opacity duration-150 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:bg-none [@media(hover:none)]:bg-transparent [@media(hover:none)]:pl-0 [@media(hover:none)]:opacity-100'
@@ -562,6 +745,90 @@ function DraggableTemplateItem({
   )
 }
 
+const TemplatesSection = memo(function TemplatesSection({
+  doc,
+  activeTemplateName,
+  onAddTemplate,
+  onSelectTemplate,
+  onDeleteTemplate,
+}: {
+  doc: OpenApiDocument
+  activeTemplateName: string | null
+  onAddTemplate: () => void
+  onSelectTemplate: (name: string) => void
+  onDeleteTemplate: (name: string) => void
+}) {
+  const templateItems = useMemo(() => {
+    const entries = getTemplateEntries(doc)
+    if (entries.length === 0) return []
+    const usageCounts = countSchemaRefUsages(doc)
+    return entries.map(([name, schema]) => ({
+      name,
+      schemaBrief: describeSchemaBrief(schema),
+      usageCount: usageCounts.get(name) ?? 0,
+    }))
+  }, [doc])
+
+  return (
+    <section aria-label="Templates" className="flex-1 p-3.5">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <ShapeBadge shape="flower" tone="tertiary" size="md" interactive>
+            <Boxes className="size-3.5" aria-hidden="true" />
+          </ShapeBadge>
+          <div className="font-expressive flex items-center gap-1 text-xs font-bold tracking-wide text-foreground uppercase">
+            <span>Templates</span>
+            <span className="rounded-full bg-tertiary-container/80 px-1.5 py-0.5 text-[10px] font-bold text-on-tertiary-container">
+              ({templateItems.length})
+            </span>
+          </div>
+          <HelpTooltip label="How templates work" align="center">
+            Drag a template onto a Request, Response, or YAML editor—or click a body drop zone—to
+            link a{' '}
+            <code className="rounded bg-tertiary-container/65 px-1 py-0.5 font-mono text-[10px] text-on-tertiary-container">
+              $ref
+            </code>
+            .
+          </HelpTooltip>
+        </div>
+        <Button
+          type="button"
+          variant="tertiary"
+          size="xs"
+          aria-label="Add template"
+          onClick={onAddTemplate}
+        >
+          <Plus className="size-3" />
+          Add
+        </Button>
+      </div>
+
+      {templateItems.length === 0 ? (
+        <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-tertiary/45 bg-surface-lowest/60 p-4 text-center text-xs text-muted-foreground">
+          <ShapeBadge shape="flower" tone="tertiary" size="sm">
+            <Boxes className="size-3" />
+          </ShapeBadge>
+          <p>No templates yet. Create a reusable schema here.</p>
+        </div>
+      ) : (
+        <div role="list" className="flex flex-col gap-2">
+          {templateItems.map(({ name, schemaBrief, usageCount }) => (
+            <DraggableTemplateItem
+              key={name}
+              name={name}
+              schemaBrief={schemaBrief}
+              usageCount={usageCount}
+              isSelected={activeTemplateName === name}
+              onEdit={() => onSelectTemplate(name)}
+              onDelete={() => onDeleteTemplate(name)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+})
+
 export function Sidebar() {
   const doc = useDraftStore((s) => s.doc)
   const activeView = useDraftStore((s) => s.activeView)
@@ -578,119 +845,25 @@ export function Sidebar() {
 
   const [collapsedPrefixes, setCollapsedPrefixes] = useState<Record<string, true>>({})
   const [editingGroupPrefix, setEditingGroupPrefix] = useState<string | null>(null)
-  const [hoveredPreview, setHoveredPreview] = useState<HoveredMethodPreview | null>(null)
 
   const asideRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const ribbonRef = useRef<HoveredMethodRibbonHandle>(null)
 
   const pathKeys = useMemo(() => getPathKeys(doc.paths), [doc.paths])
   const pathTree = useMemo(() => buildPathTree(pathKeys), [pathKeys])
-  const templateEntries = getTemplateEntries(doc)
 
-  const computePreviewPosition = useCallback(
-    (
-      rowEl: HTMLElement,
-    ): { top: number; left: number; height: number; curveRadius: number } | null => {
-      const asideEl = asideRef.current
-      const scrollEl = scrollRef.current
-      if (!asideEl || !scrollEl || !rowEl.isConnected) return null
-
-      const rowRect = rowEl.getBoundingClientRect()
-      const scrollRect = scrollEl.getBoundingClientRect()
-
-      if (rowRect.bottom <= scrollRect.top + 4 || rowRect.top >= scrollRect.bottom - 4) {
-        return null
-      }
-
-      if (window.innerWidth - rowRect.right < 56) {
-        return null
-      }
-
-      const height = rowRect.height
-      const curveRadius = Math.min(18, height / 2)
-      const left = rowRect.right - curveRadius
-      const top = rowRect.top - RIBBON_SHADOW_PAD_Y
-      return { top, left, height, curveRadius }
-    },
-    [],
-  )
-
-  const handleHoverPath = useCallback(
-    (path: string, rowEl: HTMLElement) => {
-      if (editingGroupPrefix !== null) return
-      const methods = getPathMethods(doc.paths[path])
-      if (methods.length === 0) {
-        setHoveredPreview(null)
-        return
-      }
-      const pos = computePreviewPosition(rowEl)
-      if (!pos) {
-        setHoveredPreview(null)
-        return
-      }
-      setHoveredPreview({
-        path,
-        rowEl,
-        top: pos.top,
-        left: pos.left,
-        height: pos.height,
-        curveRadius: pos.curveRadius,
-      })
-    },
-    [computePreviewPosition, doc.paths, editingGroupPrefix],
-  )
-
-  const handleLeavePath = useCallback((path: string) => {
-    setHoveredPreview((current) => (current?.path === path ? null : current))
+  const handleHoverPath = useCallback((path: string, rowEl: HTMLElement) => {
+    ribbonRef.current?.show(path, rowEl)
   }, [])
 
-  const hoveredRowEl = hoveredPreview?.rowEl ?? null
+  const handleLeavePath = useCallback((path: string) => {
+    ribbonRef.current?.hide(path)
+  }, [])
 
-  useEffect(() => {
-    if (!hoveredRowEl) return
-
-    const syncOrDismiss = () => {
-      const pos = computePreviewPosition(hoveredRowEl)
-      if (!pos) {
-        setHoveredPreview(null)
-      } else {
-        setHoveredPreview((current) =>
-          current && current.rowEl === hoveredRowEl
-            ? {
-                ...current,
-                top: pos.top,
-                left: pos.left,
-                height: pos.height,
-                curveRadius: pos.curveRadius,
-              }
-            : current,
-        )
-      }
-    }
-
-    const dismiss = () => {
-      setHoveredPreview(null)
-    }
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        dismiss()
-      }
-    }
-
-    const scrollEl = scrollRef.current
-    scrollEl?.addEventListener('scroll', syncOrDismiss, { passive: true })
-    window.addEventListener('resize', syncOrDismiss, { passive: true })
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('blur', dismiss)
-
-    return () => {
-      scrollEl?.removeEventListener('scroll', syncOrDismiss)
-      window.removeEventListener('resize', syncOrDismiss)
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('blur', dismiss)
-    }
-  }, [computePreviewPosition, hoveredRowEl])
+  const handleAddTemplate = useCallback(() => {
+    addTemplate()
+  }, [addTemplate])
 
   const toggleGroup = (prefix: string) => {
     setCollapsedPrefixes((prev) => {
@@ -761,20 +934,17 @@ export function Sidebar() {
   }
 
   const handleStartRenameGroup = (prefix: string) => {
-    setHoveredPreview(null)
+    ribbonRef.current?.clear()
     setEditingGroupPrefix(prefix)
   }
 
   const handleDeleteGroup = (prefix: string) => {
-    setHoveredPreview(null)
+    ribbonRef.current?.clear()
     setEditingGroupPrefix((current) => (current === prefix ? null : current))
     deletePathGroup(prefix)
   }
 
-  const previewMethods =
-    hoveredPreview && editingGroupPrefix === null
-      ? getPathMethods(doc.paths[hoveredPreview.path])
-      : []
+  const activeTemplateName = activeView === 'template' ? selectedTemplate : null
 
   return (
     <aside
@@ -849,96 +1019,22 @@ export function Sidebar() {
       </section>
 
         {/* Schema Templates ($ref) section */}
-        <section aria-label="Templates" className="flex-1 p-3.5">
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShapeBadge shape="flower" tone="tertiary" size="md" interactive>
-              <Boxes className="size-3.5" aria-hidden="true" />
-            </ShapeBadge>
-            <div className="font-expressive flex items-center gap-1 text-xs font-bold tracking-wide text-foreground uppercase">
-              <span>Templates</span>
-              <span className="rounded-full bg-tertiary-container/80 px-1.5 py-0.5 text-[10px] font-bold text-on-tertiary-container">
-                ({templateEntries.length})
-              </span>
-            </div>
-            <HelpTooltip label="How templates work" align="center">
-              Drag a template onto a Request, Response, or YAML editor—or click a body drop zone—to
-              link a{' '}
-              <code className="rounded bg-tertiary-container/65 px-1 py-0.5 font-mono text-[10px] text-on-tertiary-container">
-                $ref
-              </code>
-              .
-            </HelpTooltip>
-          </div>
-          <Button
-            type="button"
-            variant="tertiary"
-            size="xs"
-            aria-label="Add template"
-            onClick={() => addTemplate()}
-          >
-            <Plus className="size-3" />
-            Add
-          </Button>
-        </div>
-
-        {templateEntries.length === 0 ? (
-          <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-tertiary/45 bg-surface-lowest/60 p-4 text-center text-xs text-muted-foreground">
-            <ShapeBadge shape="flower" tone="tertiary" size="sm">
-              <Boxes className="size-3" />
-            </ShapeBadge>
-            <p>No templates yet. Create a reusable schema here.</p>
-          </div>
-        ) : (
-          <div role="list" className="flex flex-col gap-2">
-            {templateEntries.map(([name, schema]) => {
-              const schemaBrief = describeSchemaBrief(schema)
-              const usageCount = findSchemaRefUsages(doc, name).length
-              const isSelected = activeView === 'template' && selectedTemplate === name
-              return (
-                <DraggableTemplateItem
-                  key={name}
-                  name={name}
-                  schemaBrief={schemaBrief}
-                  usageCount={usageCount}
-                  isSelected={isSelected}
-                  onEdit={() => selectTemplate(name)}
-                  onDelete={() => deleteTemplate(name)}
-                />
-              )
-            })}
-          </div>
-        )}
-        </section>
+        <TemplatesSection
+          doc={doc}
+          activeTemplateName={activeTemplateName}
+          onAddTemplate={handleAddTemplate}
+          onSelectTemplate={selectTemplate}
+          onDeleteTemplate={deleteTemplate}
+        />
       </div>
 
-      {hoveredPreview &&
-        previewMethods.length > 0 &&
-        createPortal(
-          <div
-            key={hoveredPreview.path}
-            role="tooltip"
-            aria-label={`Methods for ${hoveredPreview.path}`}
-            style={{
-              position: 'fixed',
-              top: hoveredPreview.top,
-              left: hoveredPreview.left,
-              paddingTop: RIBBON_SHADOW_PAD_Y,
-              paddingBottom: RIBBON_SHADOW_PAD_Y,
-              maskImage: `radial-gradient(circle at 0px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
-              WebkitMaskImage: `radial-gradient(circle at 0px 50%, transparent ${hoveredPreview.curveRadius - 0.5}px, black ${hoveredPreview.curveRadius + 0.25}px)`,
-            }}
-            className="pointer-events-none z-50 overflow-hidden pr-2"
-          >
-            <MethodRibbon
-              methods={previewMethods}
-              height={hoveredPreview.height}
-              curveRadius={hoveredPreview.curveRadius}
-              className="m3-float-badge"
-            />
-          </div>,
-          document.body,
-        )}
+      <HoveredMethodRibbon
+        ref={ribbonRef}
+        asideRef={asideRef}
+        scrollRef={scrollRef}
+        paths={doc.paths}
+        suppressed={editingGroupPrefix !== null}
+      />
     </aside>
   )
 }

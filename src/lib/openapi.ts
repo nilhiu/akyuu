@@ -735,6 +735,76 @@ export function collectReferencedTemplates(
   return results
 }
 
+function countLocalSchemaRefsInTree(
+  schema: SchemaObject | undefined,
+  counts: Map<string, number>,
+  seen = new Set<SchemaObject>(),
+) {
+  if (!schema || !isPlainRecord(schema) || seen.has(schema)) return
+  seen.add(schema)
+
+  const localName = parseSchemaRef(schema.$ref)
+  if (localName !== null) {
+    counts.set(localName, (counts.get(localName) ?? 0) + 1)
+  }
+  if (schema.items && isPlainRecord(schema.items)) {
+    countLocalSchemaRefsInTree(schema.items, counts, seen)
+  }
+  if (schema.properties && isPlainRecord(schema.properties)) {
+    for (const propSchema of Object.values(schema.properties)) {
+      countLocalSchemaRefsInTree(propSchema, counts, seen)
+    }
+  }
+  if (isPlainRecord(schema.additionalProperties)) {
+    countLocalSchemaRefsInTree(schema.additionalProperties as SchemaObject, counts, seen)
+  }
+  for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
+    const list = schema[combinator]
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (isPlainRecord(item)) {
+          countLocalSchemaRefsInTree(item as SchemaObject, counts, seen)
+        }
+      }
+    }
+  }
+}
+
+export function countSchemaRefUsages(doc: OpenApiDocument): Map<string, number> {
+  const counts = new Map<string, number>()
+
+  for (const path of getPathKeys(doc.paths)) {
+    const pathItem = doc.paths[path]
+    for (const method of getPathMethods(pathItem)) {
+      const op = pathItem[method]
+      if (!isPlainRecord(op)) continue
+
+      if (isPlainRecord(op.requestBody) && isPlainRecord(op.requestBody.content)) {
+        for (const mediaObj of Object.values(op.requestBody.content)) {
+          if (!isPlainRecord(mediaObj)) continue
+          countLocalSchemaRefsInTree(mediaObj.schema, counts)
+        }
+      }
+
+      if (isPlainRecord(op.responses)) {
+        for (const response of Object.values(op.responses)) {
+          if (!isPlainRecord(response) || !isPlainRecord(response.content)) continue
+          for (const mediaObj of Object.values(response.content)) {
+            if (!isPlainRecord(mediaObj)) continue
+            countLocalSchemaRefsInTree(mediaObj.schema, counts)
+          }
+        }
+      }
+    }
+  }
+
+  for (const [, schema] of getTemplateEntries(doc)) {
+    countLocalSchemaRefsInTree(schema, counts)
+  }
+
+  return counts
+}
+
 export function findSchemaRefUsages(doc: OpenApiDocument, templateName: string): SchemaRefUsage[] {
   const targetRef = schemaRef(templateName)
   const usages: SchemaRefUsage[] = []
