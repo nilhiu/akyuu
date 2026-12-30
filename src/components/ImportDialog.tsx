@@ -187,7 +187,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           onClose()
         }
       }}
-      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/45 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/50"
     >
       <div
         className={cn(
@@ -294,7 +294,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               setFileError(null)
               setRawText(e.target.value)
             }}
-            className="h-[42vh] min-h-56 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
+            className="h-[42vh] min-h-56 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none [contain:strict] placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
           />
 
           {fileError ? (

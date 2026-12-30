@@ -399,7 +399,7 @@ function PathTreeNodes({
                 }
               }}
               className={cn(
-                'm3-morph-card group/row relative flex items-center justify-between gap-1.5 border px-2 py-1.5',
+                'cv-sidebar-row m3-morph-card group/row relative flex items-center justify-between gap-1.5 border px-2 py-1.5',
                 isSelected
                   ? 'rounded-[18px] border-primary/45 bg-primary-container text-on-primary-container shadow-xs'
                   : 'rounded-[12px] border-transparent bg-surface-lowest/55 hover:rounded-[18px] hover:border-primary/25 hover:bg-surface-lowest',
@@ -703,7 +703,7 @@ function DraggableTemplateItem({
       role="listitem"
       aria-label={`Template ${name}`}
       className={cn(
-        'm3-morph-card group flex items-center gap-2 border px-2.5 py-2 text-sm select-none cursor-grab active:cursor-grabbing',
+        'cv-sidebar-card m3-morph-card group flex items-center gap-2 border px-2.5 py-2 text-sm select-none cursor-grab active:cursor-grabbing',
         isSelected
           ? 'rounded-[24px] border-tertiary/55 bg-tertiary-container text-on-tertiary-container shadow-xs'
           : 'rounded-[18px] border-border/80 bg-surface-lowest hover:rounded-[24px] hover:border-tertiary/50 hover:bg-tertiary-container/35 hover:-translate-y-0.5 hover:shadow-xs',

@@ -53,6 +53,95 @@ function DragSafetyBridge({ onForceCancel }: { onForceCancel: () => void }) {
   return null
 }
 
+function ThemeToggle() {
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme())
+
+  useEffect(() => {
+    applyTheme(theme)
+    persistTheme(theme)
+  }, [theme])
+
+  const handleToggle = () => {
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+    persistTheme(next)
+    setTheme(next)
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      aria-pressed={theme === 'dark'}
+      title={theme === 'dark' ? 'Switch to Akyuu Light' : 'Switch to Akyuu Dark'}
+      onClick={handleToggle}
+      className="m3-spring inline-flex size-9 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <ShapeBadge
+        shape={theme === 'dark' ? 'clover4' : 'sunny'}
+        tone={theme === 'dark' ? 'primary' : 'sleeve'}
+        size="lg"
+        interactive
+        shapeClassName={
+          theme === 'dark'
+            ? 'm3-spring rotate-12 transition-transform duration-500'
+            : 'm3-spring rotate-0 transition-transform duration-500'
+        }
+      >
+        {theme === 'dark' ? <Moon className="size-4" /> : <Sun className="size-4" />}
+      </ShapeBadge>
+    </button>
+  )
+}
+
+function ImportExportControls() {
+  const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+  const [importOpen, setImportOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('yaml')
+
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            flushTypingBatch()
+            setImportOpen(true)
+          }}
+        >
+          <Download className="size-3.5" />
+          Import
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          size="sm"
+          onClick={() => {
+            flushTypingBatch()
+            setExportOpen(true)
+          }}
+        >
+          <Upload className="size-3.5" />
+          Export
+        </Button>
+      </div>
+
+      {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
+
+      {exportOpen && (
+        <ExportDialog
+          format={exportFormat}
+          onFormatChange={setExportFormat}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+    </>
+  )
+}
+
 export function App() {
   const openapi = useDraftStore((s) => s.doc.openapi)
   const apiTitle = useDraftStore((s) => s.doc.info.title)
@@ -87,20 +176,11 @@ export function App() {
   const canUndo = useDraftTemporal((s) => s.pastStates.length > 0)
   const canRedo = useDraftTemporal((s) => s.futureStates.length > 0)
 
-  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme())
   const [draggingTemplate, setDraggingTemplate] = useState<string | null>(null)
-  const [importOpen, setImportOpen] = useState(false)
-  const [exportOpen, setExportOpen] = useState(false)
-  const [exportFormat, setExportFormat] = useState<ExportFormat>('yaml')
-
-  useEffect(() => {
-    applyTheme(theme)
-    persistTheme(theme)
-  }, [theme])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (exportOpen || importOpen) return
+      if (document.querySelector('dialog[open]')) return
       const target = event.target as HTMLElement | null
       const isEditable =
         target &&
@@ -123,7 +203,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [undo, redo, exportOpen, importOpen])
+  }, [undo, redo])
 
   const handleDragStart: DragDropEventHandlers['onDragStart'] = (event) => {
     const data = event.operation.source?.data
@@ -195,29 +275,8 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Shape-morphing Akyuu Light / Dark toggle */}
-            <button
-              type="button"
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              aria-pressed={theme === 'dark'}
-              title={theme === 'dark' ? 'Switch to Akyuu Light' : 'Switch to Akyuu Dark'}
-              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-              className="m3-spring inline-flex size-9 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <ShapeBadge
-                shape={theme === 'dark' ? 'clover4' : 'sunny'}
-                tone={theme === 'dark' ? 'primary' : 'sleeve'}
-                size="lg"
-                interactive
-                shapeClassName={
-                  theme === 'dark'
-                    ? 'm3-spring rotate-12 transition-transform duration-500'
-                    : 'm3-spring rotate-0 transition-transform duration-500'
-                }
-              >
-                {theme === 'dark' ? <Moon className="size-4" /> : <Sun className="size-4" />}
-              </ShapeBadge>
-            </button>
+            {/* Shape-morphing Akyuu Light / Dark toggle (isolated so toggling theme never re-renders the workspace) */}
+            <ThemeToggle />
 
             {/* M3 Expressive Connected Button Group for Undo / Redo */}
             <div data-slot="button-group" role="group" aria-label="History controls">
@@ -245,32 +304,7 @@ export function App() {
               </Button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  flushTypingBatch()
-                  setImportOpen(true)
-                }}
-              >
-                <Download className="size-3.5" />
-                Import
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                onClick={() => {
-                  flushTypingBatch()
-                  setExportOpen(true)
-                }}
-              >
-                <Upload className="size-3.5" />
-                Export
-              </Button>
-            </div>
+            <ImportExportControls />
           </div>
         </header>
 
@@ -386,16 +420,6 @@ export function App() {
           )
         }}
       </DragOverlay>
-
-      {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
-
-      {exportOpen && (
-        <ExportDialog
-          format={exportFormat}
-          onFormatChange={setExportFormat}
-          onClose={() => setExportOpen(false)}
-        />
-      )}
     </DragDropProvider>
   )
 }
