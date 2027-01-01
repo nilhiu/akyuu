@@ -10,11 +10,40 @@ import {
   type ExportFormat,
   type SerializedSpec,
 } from '@/lib/exportSpec'
+import type { OpenApiDocument } from '@/lib/openapi'
 import { useDraftStore } from '@/lib/store'
 
 type SerializeOutcome =
-  | { ok: true; spec: SerializedSpec }
+  | { ok: true; spec: SerializedSpec; lineCount: number }
   | { ok: false; error: string }
+
+function countLines(content: string): number {
+  const trimmed = content.trimEnd()
+  if (trimmed.length === 0) return 0
+  let count = 1
+  for (let i = 0; i < trimmed.length; i += 1) {
+    if (trimmed.charCodeAt(i) === 10) count += 1
+  }
+  return count
+}
+
+function runSerialize(doc: OpenApiDocument, format: ExportFormat): SerializeOutcome {
+  try {
+    const spec = serializeSpec(doc, format)
+    return { ok: true, spec, lineCount: countLines(spec.content) }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+function isLargeDocument(doc: OpenApiDocument): boolean {
+  const pathCount = Object.keys(doc.paths).length
+  const schemaCount = doc.components?.schemas ? Object.keys(doc.components.schemas).length : 0
+  return pathCount > 25 || schemaCount > 25
+}
 
 export function ExportDialog({
   format,
@@ -34,6 +63,21 @@ export function ExportDialog({
   const [copied, setCopied] = useState(false)
   const [copyNotice, setCopyNotice] = useState<string | null>(null)
 
+  const largeDoc = isLargeDocument(doc)
+  const [serializedCache, setSerializedCache] = useState<{
+    doc: OpenApiDocument
+    byFormat: Partial<Record<ExportFormat, SerializeOutcome>>
+  }>({ doc, byFormat: {} })
+
+  const activeCache = serializedCache.doc === doc ? serializedCache.byFormat : {}
+  const cachedOutcome = activeCache[format]
+  // Small specs serialize synchronously (zero flash); large specs open the dialog first, then serialize on the next frame
+  const syncOutcome = useMemo<SerializeOutcome | null>(
+    () => (largeDoc ? null : runSerialize(doc, format)),
+    [doc, format, largeDoc],
+  )
+  const outcome: SerializeOutcome | null = cachedOutcome ?? syncOutcome
+
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -51,16 +95,23 @@ export function ExportDialog({
     }
   }, [])
 
-  const outcome = useMemo<SerializeOutcome>(() => {
-    try {
-      return { ok: true, spec: serializeSpec(doc, format) }
-    } catch (err) {
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : String(err),
-      }
+  useEffect(() => {
+    if (outcome !== null) return
+    let timerId: number | null = null
+    const rafId = window.requestAnimationFrame(() => {
+      timerId = window.setTimeout(() => {
+        const next = runSerialize(doc, format)
+        setSerializedCache((prev) => ({
+          doc,
+          byFormat: prev.doc === doc ? { ...prev.byFormat, [format]: next } : { [format]: next },
+        }))
+      }, 0)
+    })
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      if (timerId !== null) window.clearTimeout(timerId)
     }
-  }, [doc, format])
+  }, [doc, format, outcome])
 
   const clearCopyFeedback = () => {
     if (copyTimerRef.current !== null) {
@@ -78,7 +129,7 @@ export function ExportDialog({
   }
 
   const handleCopy = async () => {
-    if (!outcome.ok) return
+    if (!outcome?.ok) return
     clearCopyFeedback()
     try {
       await navigator.clipboard.writeText(outcome.spec.content)
@@ -97,7 +148,7 @@ export function ExportDialog({
   }
 
   const handleDownload = () => {
-    if (!outcome.ok) return
+    if (!outcome?.ok) return
     downloadSerializedSpec(outcome.spec)
   }
 
@@ -107,9 +158,7 @@ export function ExportDialog({
     }
   }
 
-  const lineCount = outcome.ok
-    ? outcome.spec.content.trimEnd().split('\n').length
-    : 0
+  const lineCount = outcome?.ok ? outcome.lineCount : 0
 
   return (
     <dialog
@@ -122,7 +171,7 @@ export function ExportDialog({
           onClose()
         }
       }}
-      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/45 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/50"
     >
       <div className="flex max-h-[85vh] flex-col">
         {/* Header */}
@@ -180,7 +229,7 @@ export function ExportDialog({
               type="button"
               variant={copied ? 'secondary' : 'outline'}
               size="sm"
-              disabled={!outcome.ok}
+              disabled={!outcome?.ok}
               onClick={handleCopy}
             >
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
@@ -190,7 +239,7 @@ export function ExportDialog({
               type="button"
               variant="default"
               size="sm"
-              disabled={!outcome.ok}
+              disabled={!outcome?.ok}
               onClick={handleDownload}
             >
               <Download className="size-3.5" />
@@ -211,7 +260,14 @@ export function ExportDialog({
             </p>
           )}
 
-          {outcome.ok ? (
+          {outcome === null ? (
+            <div
+              role="status"
+              className="flex h-[52vh] min-h-64 w-full items-center justify-center rounded-[20px] border border-code-border bg-code-surface text-xs text-muted-foreground"
+            >
+              Preparing {format.toUpperCase()} export…
+            </div>
+          ) : outcome.ok ? (
             <textarea
               ref={previewRef}
               readOnly
@@ -219,7 +275,7 @@ export function ExportDialog({
               wrap="off"
               aria-label="Exported OpenAPI specification"
               value={outcome.spec.content}
-              className="h-[52vh] min-h-64 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
+              className="h-[52vh] min-h-64 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none [contain:strict] focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
             />
           ) : (
             <div
@@ -238,9 +294,11 @@ export function ExportDialog({
         {/* Footer */}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-surface-low/55 px-5 py-3">
           <span className="truncate font-mono text-xs text-muted-foreground">
-            {outcome.ok
-              ? `${outcome.spec.filename} · ${lineCount} ${lineCount === 1 ? 'line' : 'lines'}`
-              : 'Export unavailable'}
+            {outcome === null
+              ? `Preparing ${format.toUpperCase()}…`
+              : outcome.ok
+                ? `${outcome.spec.filename} · ${lineCount} ${lineCount === 1 ? 'line' : 'lines'}`
+                : 'Export unavailable'}
           </span>
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Close

@@ -10,12 +10,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   DEFAULT_MEDIA_TYPE,
-  FIELD_TYPES,
   OPERATION_PARAMETER_LOCATIONS,
+  PRIMITIVE_FIELD_TYPES,
   getPrimaryMediaType,
   getSchemaPrimaryType,
   isPlainRecord,
-  resolveComponentRequestBody,
   resolvePathParameters,
   type FieldType,
   type HttpMethod,
@@ -23,8 +22,6 @@ import {
   type ParameterObject,
 } from '@/lib/openapi'
 import { useDraftStore } from '@/lib/store'
-
-const PRIMITIVE_PARAM_TYPES = FIELD_TYPES.filter((t) => t !== 'object' && t !== 'array')
 
 interface OperationParameterSectionConfig {
   location: OperationParameterLocation
@@ -121,7 +118,7 @@ function PathParametersSection({
                 }
                 className="h-7 rounded-full border border-input bg-surface-low px-2.5 text-xs text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
               >
-                {PRIMITIVE_PARAM_TYPES.map((t) => (
+                {PRIMITIVE_FIELD_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
@@ -203,7 +200,7 @@ function OperationParameterCard({
           }
           className="h-7 rounded-full border border-input bg-surface-low px-2.5 text-xs text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
         >
-          {PRIMITIVE_PARAM_TYPES.map((t) => (
+          {PRIMITIVE_FIELD_TYPES.map((t) => (
             <option key={t} value={t}>
               {t}
             </option>
@@ -253,8 +250,7 @@ export function RequestColumn({
   method: HttpMethod | null
   isDraggingTemplate: boolean
 }) {
-  const doc = useDraftStore((s) => s.doc)
-  const rawPathItem = doc.paths[path]
+  const rawPathItem = useDraftStore((s) => s.doc.paths[path])
   const pathItem = isPlainRecord(rawPathItem) ? rawPathItem : undefined
   const rawOp = method ? pathItem?.[method] : undefined
   const op = isPlainRecord(rawOp) ? rawOp : undefined
@@ -267,44 +263,9 @@ export function RequestColumn({
   const [clearNonce, setClearNonce] = useState(0)
 
   const pathParameters = resolvePathParameters(path, pathItem)
+  const activeMethod = method && op ? method : null
 
-  if (!method || !op) {
-    return (
-      <section
-        aria-label="Request column"
-        className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
-      >
-        <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-surface-low/80 px-3.5 py-2">
-          <div className="flex items-center gap-2">
-            <ShapeBadge shape="cookie9" tone="secondary" size="md" interactive>
-              <Send className="size-3.5" aria-hidden="true" />
-            </ShapeBadge>
-            <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
-              Request
-            </h2>
-          </div>
-        </header>
-        {pathParameters.length > 0 ? (
-          <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
-            <PathParametersSection path={path} parameters={pathParameters} />
-            <p className="rounded-[20px] border border-dashed border-secondary/45 bg-surface-low/55 p-4 text-center text-xs text-muted-foreground">
-              Select or add an HTTP method to define query, header, or cookie parameters and request
-              body.
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
-            <ShapeBadge shape="cookie9" tone="secondary" size="lg">
-              <Send className="size-4" />
-            </ShapeBadge>
-            <p>Select or add an HTTP method to define its request.</p>
-          </div>
-        )}
-      </section>
-    )
-  }
-
-  const parameters = Array.isArray(op.parameters) ? op.parameters : []
+  const parameters = op && Array.isArray(op.parameters) ? op.parameters : []
   const byLocation: Record<OperationParameterLocation, IndexedParameter[]> = {
     query: [],
     header: [],
@@ -322,7 +283,7 @@ export function RequestColumn({
     }
   })
 
-  const requestBody = isPlainRecord(op.requestBody) ? op.requestBody : undefined
+  const requestBody = op && isPlainRecord(op.requestBody) ? op.requestBody : undefined
   const requestBodyRef = typeof requestBody?.$ref === 'string' ? requestBody.$ref : null
   const hasBody = Boolean(requestBody)
   const mediaType = getPrimaryMediaType(requestBody?.content)
@@ -340,11 +301,29 @@ export function RequestColumn({
           <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
             Request
           </h2>
-          <MethodBadge method={method} compact />
+          {activeMethod && <MethodBadge method={activeMethod} compact />}
         </div>
       </header>
 
-      <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+      {!activeMethod ? (
+        pathParameters.length > 0 ? (
+          <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
+            <PathParametersSection path={path} parameters={pathParameters} />
+            <p className="rounded-[20px] border border-dashed border-secondary/45 bg-surface-low/55 p-4 text-center text-xs text-muted-foreground">
+              Select or add an HTTP method to define query, header, or cookie parameters and request
+              body.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+            <ShapeBadge shape="cookie9" tone="secondary" size="lg">
+              <Send className="size-4" />
+            </ShapeBadge>
+            <p>Select or add an HTTP method to define its request.</p>
+          </div>
+        )
+      ) : (
+        <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
         {/* Parameters: Path (when present) + compact add bar + active Query / Headers / Cookies */}
         <div className="space-y-2.5">
           {pathParameters.length > 0 && (
@@ -365,7 +344,7 @@ export function RequestColumn({
                   variant="outline"
                   size="xs"
                   aria-label={section.addAriaLabel}
-                  onClick={() => addParameter(path, method, section.location)}
+                  onClick={() => addParameter(path, activeMethod, section.location)}
                 >
                   <Plus className="size-3" />
                   {section.buttonText}
@@ -392,7 +371,7 @@ export function RequestColumn({
                     <OperationParameterCard
                       key={index}
                       path={path}
-                      method={method}
+                      method={activeMethod}
                       param={param}
                       index={index}
                       position={pos + 1}
@@ -430,7 +409,7 @@ export function RequestColumn({
                         size="icon-xs"
                         aria-label={`Remove referenced parameter ${param.$ref}`}
                         className="shrink-0 text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
-                        onClick={() => removeParameter(path, method, index)}
+                        onClick={() => removeParameter(path, activeMethod, index)}
                       >
                         <Trash2 className="size-3" />
                       </Button>
@@ -439,7 +418,7 @@ export function RequestColumn({
                     <OperationParameterCard
                       key={index}
                       path={path}
-                      method={method}
+                      method={activeMethod}
                       param={param}
                       index={index}
                       position={pos + 1}
@@ -470,7 +449,7 @@ export function RequestColumn({
                       aria-label="Request body required"
                       checked={Boolean(requestBody?.required)}
                       onChange={(e) =>
-                        updateRequestBodyMeta(path, method, { required: e.target.checked })
+                        updateRequestBodyMeta(path, activeMethod, { required: e.target.checked })
                       }
                       className="size-3.5 accent-primary"
                     />
@@ -483,7 +462,7 @@ export function RequestColumn({
                   size="xs"
                   className="text-muted-foreground hover:bg-destructive-container hover:text-on-destructive-container"
                   onClick={() => {
-                    removeRequestBody(path, method)
+                    removeRequestBody(path, activeMethod)
                     setClearNonce((n) => n + 1)
                   }}
                 >
@@ -496,8 +475,8 @@ export function RequestColumn({
 
           {requestBodyRef ? (
             <ComponentRefPreview
-              resolved={resolveComponentRequestBody(doc, requestBodyRef)}
-              sectionLabel="requestBodies"
+              section="requestBodies"
+              refValue={requestBodyRef}
               preservedNote="Shared request body · preserved as-is on export. Clear body to replace it inline."
             />
           ) : (
@@ -509,7 +488,9 @@ export function RequestColumn({
                     ariaLabel="Request media type"
                     placeholder={DEFAULT_MEDIA_TYPE}
                     inputClassName="h-7 font-mono text-xs"
-                    onCommit={(next) => renameRequestMediaType(path, method, mediaType, next)}
+                    onCommit={(next) =>
+                      renameRequestMediaType(path, activeMethod, mediaType, next)
+                    }
                   />
                   <Input
                     aria-label="Request body description"
@@ -519,7 +500,7 @@ export function RequestColumn({
                     placeholder="Body description (optional)"
                     className="h-7 text-xs"
                     onChange={(e) =>
-                      updateRequestBodyMeta(path, method, { description: e.target.value })
+                      updateRequestBodyMeta(path, activeMethod, { description: e.target.value })
                     }
                     onBlur={flushTypingBatch}
                   />
@@ -528,7 +509,7 @@ export function RequestColumn({
 
               <SchemaEditor
                 key={clearNonce}
-                owner={{ kind: 'request', path, method, mediaType }}
+                owner={{ kind: 'request', path, method: activeMethod, mediaType }}
                 isDraggingTemplate={isDraggingTemplate}
                 allowRootRef
                 dropZoneLabel="Request body schema drop zone"
@@ -537,6 +518,7 @@ export function RequestColumn({
           )}
         </div>
       </div>
+      )}
     </section>
   )
 }

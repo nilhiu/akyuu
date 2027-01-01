@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { cn } from 'cn'
 import { Plus, Sparkles, Trash2 } from 'lucide-react'
 import { CommitInput } from '@/components/CommitInput'
@@ -10,11 +10,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   DEFAULT_MEDIA_TYPE,
-  FIELD_TYPES,
+  PRIMITIVE_FIELD_TYPES,
   getPrimaryMediaType,
   getSchemaPrimaryType,
   isPlainRecord,
-  resolveComponentResponse,
   type FieldType,
   type HeaderObject,
   type HttpMethod,
@@ -38,7 +37,7 @@ function statusTone(code: string): string {
   return 'border-border bg-surface-high text-foreground'
 }
 
-function ResponseCard({
+const ResponseCard = memo(function ResponseCard({
   path,
   method,
   statusCode,
@@ -51,7 +50,6 @@ function ResponseCard({
   response: ResponseObject
   isDraggingTemplate: boolean
 }) {
-  const doc = useDraftStore((s) => s.doc)
   const renameResponseStatus = useDraftStore((s) => s.renameResponseStatus)
   const updateResponseMeta = useDraftStore((s) => s.updateResponseMeta)
   const deleteResponse = useDraftStore((s) => s.deleteResponse)
@@ -75,7 +73,6 @@ function ResponseCard({
   const mediaType = getPrimaryMediaType(response.content)
 
   if (responseRef) {
-    const resolved = resolveComponentResponse(doc, responseRef)
     return (
       <article
         aria-label={`Response ${statusCode}`}
@@ -105,8 +102,8 @@ function ResponseCard({
         </div>
 
         <ComponentRefPreview
-          resolved={resolved}
-          sectionLabel="responses"
+          section="responses"
+          refValue={responseRef}
           preservedNote="Shared response · preserved as-is on export."
         />
       </article>
@@ -222,7 +219,7 @@ function ResponseCard({
                       }
                       className="h-7 rounded-full border border-input bg-surface-low px-2.5 text-xs text-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
                     >
-                      {FIELD_TYPES.filter((t) => t !== 'object' && t !== 'array').map((t) => (
+                      {PRIMITIVE_FIELD_TYPES.map((t) => (
                         <option key={t} value={t}>
                           {t}
                         </option>
@@ -329,7 +326,7 @@ function ResponseCard({
       </div>
     </article>
   )
-}
+})
 
 export function ResponsesColumn({
   path,
@@ -346,38 +343,14 @@ export function ResponsesColumn({
   const op = isPlainRecord(rawOp) ? rawOp : undefined
   const addResponse = useDraftStore((s) => s.addResponse)
 
-  if (!method || !op) {
-    return (
-      <section
-        aria-label="Responses column"
-        className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-border/80 bg-surface-lowest shadow-xs"
-      >
-        <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-surface-low/80 px-3.5 py-2">
-          <div className="flex items-center gap-2">
-            <ShapeBadge shape="gem" tone="sleeve" size="md" interactive>
-              <Sparkles className="size-3.5" aria-hidden="true" />
-            </ShapeBadge>
-            <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
-              Responses
-            </h2>
-          </div>
-        </header>
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
-          <ShapeBadge shape="gem" tone="sleeve" size="lg">
-            <Sparkles className="size-4" />
-          </ShapeBadge>
-          <p>Select or add an HTTP method to define its responses.</p>
-        </div>
-      </section>
-    )
-  }
-
-  const responseEntries = isPlainRecord(op.responses)
-    ? Object.entries(op.responses).filter(
-        (entry): entry is [string, ResponseObject] =>
-          !entry[0].startsWith('x-') && isPlainRecord(entry[1]),
-      )
-    : []
+  const activeMethod = method && op ? method : null
+  const responseEntries =
+    op && isPlainRecord(op.responses)
+      ? Object.entries(op.responses).filter(
+          (entry): entry is [string, ResponseObject] =>
+            !entry[0].startsWith('x-') && isPlainRecord(entry[1]),
+        )
+      : []
 
   return (
     <section
@@ -392,46 +365,61 @@ export function ResponsesColumn({
           <h2 className="font-expressive text-xs font-bold tracking-wide text-foreground uppercase">
             Responses
           </h2>
-          <MethodBadge method={method} compact />
-          <ShapeBadge shape="clover8" tone="sleeve" size="sm">
-            {responseEntries.length}
-          </ShapeBadge>
+          {activeMethod && (
+            <>
+              <MethodBadge method={activeMethod} compact />
+              <ShapeBadge shape="clover8" tone="sleeve" size="sm">
+                {responseEntries.length}
+              </ShapeBadge>
+            </>
+          )}
         </div>
-        <Button
-          type="button"
-          variant="tonal"
-          size="xs"
-          aria-label="Add response"
-          onClick={() => addResponse(path, method)}
-        >
-          <Plus className="size-3" />
-          Add
-        </Button>
+        {activeMethod && (
+          <Button
+            type="button"
+            variant="tonal"
+            size="xs"
+            aria-label="Add response"
+            onClick={() => addResponse(path, activeMethod)}
+          >
+            <Plus className="size-3" />
+            Add
+          </Button>
+        )}
       </header>
 
-      <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
-        {responseEntries.length === 0 ? (
-          <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-sleeve/55 bg-surface-low/60 p-4 text-center text-xs text-muted-foreground">
-            <ShapeBadge shape="sunny" tone="sleeve" size="sm">
-              <Sparkles className="size-3" />
-            </ShapeBadge>
-            <p>No responses yet. Click Add above.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {responseEntries.map(([statusCode, response]) => (
-              <ResponseCard
-                key={statusCode}
-                path={path}
-                method={method}
-                statusCode={statusCode}
-                response={response}
-                isDraggingTemplate={isDraggingTemplate}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      {!activeMethod ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
+          <ShapeBadge shape="gem" tone="sleeve" size="lg">
+            <Sparkles className="size-4" />
+          </ShapeBadge>
+          <p>Select or add an HTTP method to define its responses.</p>
+        </div>
+      ) : (
+        <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+          {responseEntries.length === 0 ? (
+            <div className="flex flex-col items-center gap-1.5 rounded-[20px] border border-dashed border-sleeve/55 bg-surface-low/60 p-4 text-center text-xs text-muted-foreground">
+              <ShapeBadge shape="sunny" tone="sleeve" size="sm">
+                <Sparkles className="size-3" />
+              </ShapeBadge>
+              <p>No responses yet. Click Add above.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {responseEntries.map(([statusCode, response]) => (
+                <ResponseCard
+                  key={statusCode}
+                  path={path}
+                  method={activeMethod}
+                  statusCode={statusCode}
+                  response={response}
+                  isDraggingTemplate={isDraggingTemplate}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   )
 }

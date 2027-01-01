@@ -47,7 +47,7 @@ function pushToken(tokens: HighlightToken[], kind: HighlightTokenKind, text: str
   }
 }
 
-function findUnquotedCommentStart(text: string): number {
+export function findUnquotedCommentStart(text: string): number {
   let quote: '"' | "'" | null = null
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
@@ -267,7 +267,7 @@ function tokenizeScalarOrFlowValue(
   pushToken(tokens, 'comment', commentPart)
 }
 
-function findMappingColonIndex(text: string): number {
+export function findMappingColonIndex(text: string): number {
   let quote: '"' | "'" | null = null
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]

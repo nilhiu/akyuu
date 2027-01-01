@@ -216,9 +216,6 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    transition:
-      background-color 220ms var(--ease-expressive-effects),
-      color 220ms var(--ease-expressive-effects);
   }
   html {
     @apply font-sans;
@@ -318,12 +315,30 @@
   animation: m3-float-badge-in 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Suppress per-element color transitions during Light/Dark switches so large specs flip in 1 frame */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
+/* Skip off-screen style/layout/paint work for long sidebar path & template lists */
+.cv-sidebar-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}
+
+.cv-sidebar-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .m3-spring,
   .m3-morph-button,
   .m3-morph-card,
-  .m3-float-badge,
-  body {
+  .m3-float-badge {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }

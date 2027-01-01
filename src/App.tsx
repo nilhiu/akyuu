@@ -53,12 +53,113 @@ function DragSafetyBridge({ onForceCancel }: { onForceCancel: () => void }) {
   return null
 }
 
+function ThemeToggle() {
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme())
+
+  useEffect(() => {
+    applyTheme(theme)
+    persistTheme(theme)
+  }, [theme])
+
+  const handleToggle = () => {
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+    persistTheme(next)
+    setTheme(next)
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      aria-pressed={theme === 'dark'}
+      title={theme === 'dark' ? 'Switch to Akyuu Light' : 'Switch to Akyuu Dark'}
+      onClick={handleToggle}
+      className="m3-spring inline-flex size-9 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <ShapeBadge
+        shape={theme === 'dark' ? 'clover4' : 'sunny'}
+        tone={theme === 'dark' ? 'primary' : 'sleeve'}
+        size="lg"
+        interactive
+        shapeClassName={
+          theme === 'dark'
+            ? 'm3-spring rotate-12 transition-transform duration-500'
+            : 'm3-spring rotate-0 transition-transform duration-500'
+        }
+      >
+        {theme === 'dark' ? <Moon className="size-4" /> : <Sun className="size-4" />}
+      </ShapeBadge>
+    </button>
+  )
+}
+
+function ImportExportControls() {
+  const flushTypingBatch = useDraftStore((s) => s.flushTypingBatch)
+  const [importOpen, setImportOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('yaml')
+
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            flushTypingBatch()
+            setImportOpen(true)
+          }}
+        >
+          <Download className="size-3.5" />
+          Import
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          size="sm"
+          onClick={() => {
+            flushTypingBatch()
+            setExportOpen(true)
+          }}
+        >
+          <Upload className="size-3.5" />
+          Export
+        </Button>
+      </div>
+
+      {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
+
+      {exportOpen && (
+        <ExportDialog
+          format={exportFormat}
+          onFormatChange={setExportFormat}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+    </>
+  )
+}
+
 export function App() {
-  const doc = useDraftStore((s) => s.doc)
+  const openapi = useDraftStore((s) => s.doc.openapi)
+  const apiTitle = useDraftStore((s) => s.doc.info.title)
+  const apiVersion = useDraftStore((s) => s.doc.info.version)
   const activeView = useDraftStore((s) => s.activeView)
   const selectedPath = useDraftStore((s) => s.selectedPath)
   const selectedMethod = useDraftStore((s) => s.selectedMethod)
   const selectedTemplate = useDraftStore((s) => s.selectedTemplate)
+  const hasSelectedPath = useDraftStore((s) =>
+    Boolean(s.selectedPath && isPlainRecord(s.doc.paths[s.selectedPath])),
+  )
+  const selectedPathSummary = useDraftStore((s) => {
+    const item = s.selectedPath ? s.doc.paths[s.selectedPath] : undefined
+    return isPlainRecord(item) && typeof item.summary === 'string' ? item.summary : ''
+  })
+  const hasSelectedTemplate = useDraftStore((s) =>
+    Boolean(s.selectedTemplate && isPlainRecord(s.doc.components?.schemas?.[s.selectedTemplate])),
+  )
   const setApiInfo = useDraftStore((s) => s.setApiInfo)
   const addPath = useDraftStore((s) => s.addPath)
   const renamePath = useDraftStore((s) => s.renamePath)
@@ -75,20 +176,11 @@ export function App() {
   const canUndo = useDraftTemporal((s) => s.pastStates.length > 0)
   const canRedo = useDraftTemporal((s) => s.futureStates.length > 0)
 
-  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme())
   const [draggingTemplate, setDraggingTemplate] = useState<string | null>(null)
-  const [importOpen, setImportOpen] = useState(false)
-  const [exportOpen, setExportOpen] = useState(false)
-  const [exportFormat, setExportFormat] = useState<ExportFormat>('yaml')
-
-  useEffect(() => {
-    applyTheme(theme)
-    persistTheme(theme)
-  }, [theme])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (exportOpen || importOpen) return
+      if (document.querySelector('dialog[open]')) return
       const target = event.target as HTMLElement | null
       const isEditable =
         target &&
@@ -111,7 +203,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [undo, redo, exportOpen, importOpen])
+  }, [undo, redo])
 
   const handleDragStart: DragDropEventHandlers['onDragStart'] = (event) => {
     const data = event.operation.source?.data
@@ -141,9 +233,8 @@ export function App() {
     resumeHistoryAfterDrag()
   }, [resumeHistoryAfterDrag])
 
-  const rawActivePathItem = selectedPath ? doc.paths[selectedPath] : undefined
-  const activePathItem = isPlainRecord(rawActivePathItem) ? rawActivePathItem : undefined
   const isDraggingTemplate = draggingTemplate !== null
+  const activeOperationKey = `${selectedPath ?? ''}:${selectedMethod ?? ''}`
 
   return (
     <DragDropProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
@@ -159,14 +250,14 @@ export function App() {
               </h1>
               <Badge variant="sleeve" className="gap-1 px-2 py-0.5 font-mono text-[10px]">
                 <ShapeBackdrop shape="cookie12" className="size-3 text-sleeve" />
-                <span>OpenAPI {doc.openapi}</span>
+                <span>OpenAPI {openapi}</span>
               </Badge>
             </div>
 
             <div className="flex flex-wrap items-center gap-1 rounded-full border border-border/70 bg-surface-low p-1">
               <Input
                 aria-label="API title"
-                value={doc.info.title}
+                value={apiTitle}
                 placeholder="API Title"
                 className="h-7 w-40 rounded-full border-transparent bg-surface-lowest px-3 text-xs font-medium shadow-2xs sm:w-52"
                 onChange={(e) => setApiInfo({ title: e.target.value })}
@@ -174,7 +265,7 @@ export function App() {
               />
               <Input
                 aria-label="API version"
-                value={doc.info.version}
+                value={apiVersion}
                 placeholder="0.1.0"
                 className="h-7 w-20 rounded-full border-transparent bg-surface-lowest px-2.5 font-mono text-xs shadow-2xs"
                 onChange={(e) => setApiInfo({ version: e.target.value })}
@@ -184,29 +275,8 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Shape-morphing Akyuu Light / Dark toggle */}
-            <button
-              type="button"
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              aria-pressed={theme === 'dark'}
-              title={theme === 'dark' ? 'Switch to Akyuu Light' : 'Switch to Akyuu Dark'}
-              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-              className="m3-spring inline-flex size-9 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <ShapeBadge
-                shape={theme === 'dark' ? 'clover4' : 'sunny'}
-                tone={theme === 'dark' ? 'primary' : 'sleeve'}
-                size="lg"
-                interactive
-                shapeClassName={
-                  theme === 'dark'
-                    ? 'm3-spring rotate-12 transition-transform duration-500'
-                    : 'm3-spring rotate-0 transition-transform duration-500'
-                }
-              >
-                {theme === 'dark' ? <Moon className="size-4" /> : <Sun className="size-4" />}
-              </ShapeBadge>
-            </button>
+            {/* Shape-morphing Akyuu Light / Dark toggle (isolated so toggling theme never re-renders the workspace) */}
+            <ThemeToggle />
 
             {/* M3 Expressive Connected Button Group for Undo / Redo */}
             <div data-slot="button-group" role="group" aria-label="History controls">
@@ -234,32 +304,7 @@ export function App() {
               </Button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  flushTypingBatch()
-                  setImportOpen(true)
-                }}
-              >
-                <Download className="size-3.5" />
-                Import
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                onClick={() => {
-                  flushTypingBatch()
-                  setExportOpen(true)
-                }}
-              >
-                <Upload className="size-3.5" />
-                Export
-              </Button>
-            </div>
+            <ImportExportControls />
           </div>
         </header>
 
@@ -270,14 +315,13 @@ export function App() {
           <Sidebar />
 
           <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 lg:gap-3">
-            {activeView === 'template' &&
-            selectedTemplate &&
-            isPlainRecord(doc.components?.schemas?.[selectedTemplate]) ? (
+            {activeView === 'template' && selectedTemplate && hasSelectedTemplate ? (
               <TemplateEditor
+                key={selectedTemplate}
                 name={selectedTemplate}
                 isDraggingTemplate={isDraggingTemplate}
               />
-            ) : selectedPath && activePathItem ? (
+            ) : selectedPath && hasSelectedPath ? (
               <>
                 {/* Active Path expressive header pill bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-[24px] border border-border/80 bg-surface-lowest px-3.5 py-2 shadow-xs">
@@ -296,9 +340,7 @@ export function App() {
                     />
                     <Input
                       aria-label="Path summary"
-                      value={
-                        typeof activePathItem.summary === 'string' ? activePathItem.summary : ''
-                      }
+                      value={selectedPathSummary}
                       placeholder="Path summary (optional)"
                       className="h-8 min-w-44 flex-1 rounded-full bg-surface-low/55 px-3.5 text-xs"
                       onChange={(e) =>
@@ -324,11 +366,13 @@ export function App() {
                 <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[252px_minmax(0,1fr)_minmax(0,1fr)] lg:gap-3">
                   <MethodColumn path={selectedPath} selectedMethod={selectedMethod} />
                   <RequestColumn
+                    key={`req:${activeOperationKey}`}
                     path={selectedPath}
                     method={selectedMethod}
                     isDraggingTemplate={isDraggingTemplate}
                   />
                   <ResponsesColumn
+                    key={`res:${activeOperationKey}`}
                     path={selectedPath}
                     method={selectedMethod}
                     isDraggingTemplate={isDraggingTemplate}
@@ -376,16 +420,6 @@ export function App() {
           )
         }}
       </DragOverlay>
-
-      {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
-
-      {exportOpen && (
-        <ExportDialog
-          format={exportFormat}
-          onFormatChange={setExportFormat}
-          onClose={() => setExportOpen(false)}
-        />
-      )}
     </DragDropProvider>
   )
 }

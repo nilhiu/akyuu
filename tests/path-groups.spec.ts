@@ -474,4 +474,26 @@ test('renames and deletes path groups atomically with single-step undo, param sy
   const validation = await validate(JSON.stringify(validDocStore.getState().doc))
   expect(validation.valid).toBe(true)
   expect(validation.errors ?? []).toEqual([])
+
+  // Vendor extensions on doc.paths (even matching a group segment name) survive bulk rename & delete
+  const extStore = createDraftStore({
+    initialDoc: {
+      ...createEmptyDocument(),
+      paths: {
+        'x-beta': { preserved: true } as never,
+        '/x-beta/a': {},
+        '/x-beta/b': {},
+      },
+    },
+  })
+  expect(extStore.getState().renamePathGroup('/x-beta', '/v2')).toEqual({ ok: true })
+  expect(extStore.getState().doc.paths['x-beta']).toEqual({ preserved: true })
+  expect(extStore.getState().doc.paths['/v2/a']).toBeTruthy()
+  expect(extStore.getState().doc.paths['/v2/b']).toBeTruthy()
+
+  extStore.getState().renamePathGroup('/v2', '/x-beta')
+  extStore.getState().deletePathGroup('/x-beta')
+  expect(extStore.getState().doc.paths['x-beta']).toEqual({ preserved: true })
+  expect(extStore.getState().doc.paths['/x-beta/a']).toBeUndefined()
+  expect(extStore.getState().doc.paths['/x-beta/b']).toBeUndefined()
 })

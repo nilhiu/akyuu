@@ -982,3 +982,178 @@ test('resolves local components.responses and components.requestBodies $refs saf
   expect(reqBody.target?.description).toBe('Pet payload to update')
   expect(reqBody.linkedSchemaName).toBe('ErrorPayload')
 })
+
+test('rewrites refs across components and 3.1 keywords, strips stale $ref and 3.0 example, blocks x-* renames, and defers typing saves', async () => {
+  const initialDoc: OpenApiDocument = {
+    openapi: '3.1.0',
+    info: { title: 'Refactor Guard API', version: '1.0.0' },
+    paths: {
+      'x-paths-ext': { $ref: '#/components/schemas/LegacyModel' } as never,
+      '/items': {
+        get: {
+          parameters: [
+            {
+              name: 'filter',
+              in: 'query',
+              schema: { $ref: '#/components/schemas/LegacyModel' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'OK',
+              headers: {
+                'X-Meta': {
+                  schema: { $ref: '#/components/schemas/LegacyModel' },
+                },
+              },
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      excluded: { not: { $ref: '#/components/schemas/LegacyModel' } },
+                      tuple: { prefixItems: [{ $ref: '#/components/schemas/LegacyModel' }] },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        LegacyModel: {
+          type: 'object',
+          properties: { id: { type: 'integer' } },
+          example: { id: 1 },
+        },
+      },
+      responses: {
+        SharedErr: {
+          description: 'Shared error',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/LegacyModel' },
+            },
+          },
+        },
+      },
+      requestBodies: {
+        SharedBody: {
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/LegacyModel' },
+            },
+          },
+        },
+      },
+    },
+  }
+
+  let writeCount = 0
+  const mem = createMemoryStorage()
+  const countingStorage: StorageLike = {
+    getItem: (key) => mem.getItem(key),
+    setItem: (key, value) => {
+      writeCount += 1
+      mem.setItem(key, value)
+    },
+    removeItem: (key) => mem.removeItem(key),
+  }
+
+  const store = createDraftStore({ initialDoc, storage: countingStorage })
+  const actions = store.getState()
+
+  // Template rename rewrites refs in components.responses, components.requestBodies, params,
+  // headers, and OpenAPI 3.1 keywords (not, prefixItems) while preserving x-* extensions untouched
+  expect(actions.renameTemplate('LegacyModel', 'CurrentModel')).toEqual({ ok: true })
+  const renamed = store.getState().doc
+  expect(
+    renamed.components?.responses?.SharedErr?.content?.['application/json']?.schema?.$ref,
+  ).toBe('#/components/schemas/CurrentModel')
+  expect(
+    renamed.components?.requestBodies?.SharedBody?.content?.['application/json']?.schema?.$ref,
+  ).toBe('#/components/schemas/CurrentModel')
+  expect(renamed.paths['/items']?.get?.parameters?.[0]?.schema?.$ref).toBe(
+    '#/components/schemas/CurrentModel',
+  )
+  expect(renamed.paths['/items']?.get?.responses?.['200']?.headers?.['X-Meta']?.schema?.$ref).toBe(
+    '#/components/schemas/CurrentModel',
+  )
+  const itemProps = renamed.paths['/items']?.get?.responses?.['200']?.content?.['application/json']
+    ?.schema?.properties as Record<string, Record<string, unknown>>
+  expect((itemProps.excluded.not as { $ref?: string }).$ref).toBe('#/components/schemas/CurrentModel')
+  expect((itemProps.tuple.prefixItems as Array<{ $ref?: string }>)[0].$ref).toBe(
+    '#/components/schemas/CurrentModel',
+  )
+  expect((renamed.paths['x-paths-ext'] as { $ref?: string }).$ref).toBe(
+    '#/components/schemas/LegacyModel',
+  )
+
+  // Updating parameter or response-header schemaType removes stale $ref cleanly
+  actions.updateParameter('/items', 'get', 0, { schemaType: 'string' })
+  actions.updateResponseHeader('/items', 'get', '200', 'X-Meta', { schemaType: 'integer' })
+  const updatedDoc = store.getState().doc
+  expect(updatedDoc.paths['/items']?.get?.parameters?.[0]?.schema).toEqual({ type: 'string' })
+  expect(updatedDoc.paths['/items']?.get?.responses?.['200']?.headers?.['X-Meta']?.schema).toEqual({
+    type: 'integer',
+  })
+
+  // Editing an imported OpenAPI 3.0 schema removes stale `example` alongside new `examples`
+  const yamlRes = actions.applySchemaYaml({ kind: 'template', name: 'CurrentModel' }, 'id: 42\n')
+  expect(yamlRes.ok).toBe(true)
+  actions.flushTypingBatch()
+  expect(store.getState().doc.components?.schemas?.CurrentModel?.example).toBeUndefined()
+  expect(store.getState().doc.components?.schemas?.CurrentModel?.examples).toEqual([{ id: 42 }])
+
+  // Rejects x-* renames on paths and response status codes so items never vanish, while allowing x-* headers
+  expect(actions.renamePath('/items', 'x-hidden')).toEqual({ ok: false, reason: 'reserved' })
+  expect(store.getState().doc.paths['/items']).toBeTruthy()
+  expect(actions.renameResponseStatus('/items', 'get', '200', 'x-200')).toEqual({
+    ok: false,
+    reason: 'reserved',
+  })
+  expect(store.getState().doc.paths['/items']?.get?.responses?.['200']).toBeTruthy()
+  expect(actions.renameResponseHeader('/items', 'get', '200', 'X-Meta', 'x-trace-id')).toEqual({
+    ok: true,
+  })
+
+  // Valid OpenAPI 3.1 output after all mutations
+  const validation = await validate(JSON.stringify(store.getState().doc))
+  expect(validation.valid).toBe(true)
+  expect(validation.errors ?? []).toEqual([])
+
+  // Typing bursts defer storage writes after keystroke #1 until flushTypingBatch()
+  const writesBeforeBurst = writeCount
+  actions.setApiInfo({ title: 'A' })
+  const writesAfterFirst = writeCount
+  expect(writesAfterFirst).toBe(writesBeforeBurst + 1)
+
+  actions.setApiInfo({ title: 'AB' })
+  actions.setApiInfo({ title: 'ABC' })
+  actions.setApiInfo({ title: 'ABCD' })
+  expect(writeCount).toBe(writesAfterFirst)
+
+  actions.flushTypingBatch()
+  expect(writeCount).toBe(writesAfterFirst + 1)
+  expect(JSON.parse(mem.data[STORAGE_KEY]).info.title).toBe('ABCD')
+
+  // resetCorruptStorage persists exactly once (even when resetting without prior in-memory edits)
+  let corruptWrites = 0
+  const corruptMem = createMemoryStorage({ [STORAGE_KEY]: '{broken-json' })
+  const corruptStore = createDraftStore({
+    storage: {
+      getItem: (key) => corruptMem.getItem(key),
+      setItem: (key, value) => {
+        corruptWrites += 1
+        corruptMem.setItem(key, value)
+      },
+      removeItem: (key) => corruptMem.removeItem(key),
+    },
+  })
+  corruptStore.getState().resetCorruptStorage()
+  expect(corruptWrites).toBe(1)
+  expect(JSON.parse(corruptMem.data[STORAGE_KEY]).openapi).toBe('3.1.0')
+})

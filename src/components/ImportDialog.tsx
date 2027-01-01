@@ -1,4 +1,5 @@
 import {
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -84,10 +85,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
+  const deferredRawText = useDeferredValue(rawText)
+  const isParseStale = deferredRawText !== rawText
+
   const parsed = useMemo<ParseImportResult | null>(() => {
-    if (fileError || rawText.trim().length === 0) return null
-    return parseImportedSpec(rawText)
-  }, [rawText, fileError])
+    if (fileError || deferredRawText.trim().length === 0) return null
+    return parseImportedSpec(deferredRawText)
+  }, [deferredRawText, fileError])
 
   const loadFile = async (file: File) => {
     setFileError(null)
@@ -158,7 +162,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   }
 
   const handleImport = () => {
-    if (fileError || !parsed || !parsed.ok) return
+    if (fileError || isParseStale || !parsed || !parsed.ok) return
     importDocument(parsed.doc)
     onClose()
   }
@@ -169,7 +173,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const canImport = Boolean(!fileError && parsed && parsed.ok)
+  const canImport = Boolean(!fileError && !isParseStale && parsed && parsed.ok)
   const hasAnyInput = rawText.length > 0 || sourceFile !== null || fileError !== null
 
   return (
@@ -183,7 +187,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           onClose()
         }
       }}
-      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/45 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[85vh] overflow-hidden rounded-[32px] border border-border/80 bg-surface-lowest p-0 text-foreground shadow-2xl backdrop:bg-[#190f2e]/50"
     >
       <div
         className={cn(
@@ -290,7 +294,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               setFileError(null)
               setRawText(e.target.value)
             }}
-            className="h-[42vh] min-h-56 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
+            className="h-[42vh] min-h-56 w-full resize-none overflow-auto rounded-[20px] border border-code-border bg-code-surface p-3.5 font-mono text-xs leading-relaxed text-foreground outline-none [contain:strict] placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35"
           />
 
           {fileError ? (

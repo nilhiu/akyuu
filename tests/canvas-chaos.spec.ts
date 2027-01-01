@@ -1056,3 +1056,64 @@ test('keeps Method, Request, and Responses column headers flush across empty and
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
+
+test('resets CommitInput errors across method switches, cancels cleanly on Escape, blocks x-* renames, and flushes typing on reload', async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+
+  // Escape on CommitInput cancels without committing the draft
+  const pathInput = page.getByLabel('Active path', { exact: true })
+  await pathInput.fill('/cancelled-path')
+  await pathInput.press('Escape')
+  await expect(pathInput).toHaveValue('/hello')
+
+  // Renaming a path to x-* shows calm inline error and keeps the path visible
+  await pathInput.fill('x-hidden')
+  await pathInput.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('Cannot start with x-')
+  await expect(page.getByLabel('Workspace sidebar')).toContainText('/hello')
+  await pathInput.press('Escape')
+  await expect(pathInput).toHaveValue('/hello')
+
+  // Add POST alongside GET (both have a 200 response) and trigger a duplicate error on GET's 200
+  await page.getByRole('button', { name: 'Add POST method' }).click()
+  await page.getByRole('region', { name: 'Method column' }).getByRole('button', { name: /^get\s/i }).click()
+
+  const responsesCol = page.getByRole('region', { name: 'Responses column' })
+  await responsesCol.getByRole('button', { name: 'Add response' }).click() // adds 201
+
+  // Renaming status to x-* is rejected cleanly
+  const status200 = responsesCol.getByLabel('Status code 200', { exact: true })
+  await status200.fill('x-200')
+  await status200.press('Enter')
+  await expect(responsesCol.getByRole('alert')).toContainText('Cannot start with x-')
+
+  // Duplicate status error on GET 200 does NOT leak when switching to POST (which also has 200)
+  await status200.fill('201')
+  await status200.press('Enter')
+  await expect(responsesCol.getByRole('alert')).toContainText('Already exists')
+
+  await page.getByRole('region', { name: 'Method column' }).getByRole('button', { name: /^post\s/i }).click()
+  await expect(responsesCol.getByRole('alert')).toHaveCount(0)
+  await expect(responsesCol.getByLabel('Status code 200', { exact: true })).toHaveValue('200')
+
+  // Typing rapidly without blurring and reloading flushes deferred keystrokes via pagehide/visibilitychange
+  const titleInput = page.getByLabel('API title')
+  await titleInput.click()
+  await titleInput.fill('')
+  await titleInput.pressSequentially('Unsaved Burst Title')
+  await page.reload()
+  await expect(page.getByLabel('API title')).toHaveValue('Unsaved Burst Title')
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})

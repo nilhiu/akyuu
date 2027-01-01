@@ -7,6 +7,7 @@ import {
   DEFAULT_MEDIA_TYPE,
   createStarterDocument,
   extractPathParameterNames,
+  extractSchemaExample,
   getPathKeys,
   getPathMethods,
   getSchemaAtOwner,
@@ -15,7 +16,6 @@ import {
   nextUniqueKey,
   nextUniquePath,
   parseSchemaRef,
-  preserveUnknownSchemaKeys,
   renameObjectKey,
   rewriteSchemaRefs,
   schemaRef,
@@ -48,7 +48,7 @@ import {
 
 export type RenameResult =
   | { ok: true }
-  | { ok: false; reason: 'empty' | 'duplicate' | 'missing' }
+  | { ok: false; reason: 'empty' | 'duplicate' | 'missing' | 'reserved' }
 
 export type ActiveView = 'path' | 'template'
 
@@ -390,6 +390,47 @@ function clearSchemaAndExampleAtOwner(doc: OpenApiDocument, owner: SchemaOwner) 
   }
 }
 
+const DEFAULT_RESPONSE_DESCRIPTIONS: Record<string, string> = {
+  '200': 'OK',
+  '201': 'Created',
+  '204': 'No Content',
+  '400': 'Bad Request',
+  '401': 'Unauthorized',
+  '403': 'Forbidden',
+  '404': 'Not Found',
+  '422': 'Unprocessable Entity',
+  '500': 'Internal Server Error',
+  default: 'Response',
+}
+
+const DEFAULT_RESPONSE_CODES = Object.keys(DEFAULT_RESPONSE_DESCRIPTIONS)
+
+type KeyRenameCheck =
+  | { ok: true; changed: false }
+  | { ok: true; changed: true; trimmed: string }
+  | { ok: false; reason: 'empty' | 'duplicate' | 'missing' | 'reserved' }
+
+function validateKeyRename(
+  record: Record<string, unknown> | undefined,
+  oldKey: string,
+  nextKey: string,
+  options?: { disallowExtensionPrefix?: boolean },
+): KeyRenameCheck {
+  const trimmed = nextKey.trim()
+  if (!trimmed) return { ok: false, reason: 'empty' }
+  if (!record || !Object.prototype.hasOwnProperty.call(record, oldKey)) {
+    return { ok: false, reason: 'missing' }
+  }
+  if (trimmed === oldKey) return { ok: true, changed: false }
+  if (options?.disallowExtensionPrefix && trimmed.startsWith('x-')) {
+    return { ok: false, reason: 'reserved' }
+  }
+  if (Object.prototype.hasOwnProperty.call(record, trimmed)) {
+    return { ok: false, reason: 'duplicate' }
+  }
+  return { ok: true, changed: true, trimmed }
+}
+
 function setOptionalString(
   target: Record<string, unknown>,
   key: string,
@@ -434,11 +475,31 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
   let inTypingBatch = false
   let dragPaused = false
   let typingTimer: ReturnType<typeof setTimeout> | null = null
+  let lastSavedDoc: OpenApiDocument | null = corruptDraftRaw === null ? bootDoc : null
+  let storageDirty = false
 
   const clearTypingTimer = () => {
     if (typingTimer !== null) {
       clearTimeout(typingTimer)
       typingTimer = null
+    }
+  }
+
+  const persistNow = () => {
+    if (!storage || !storeRef) return
+    const state = storeRef.getState()
+    if (state.corruptDraftRaw !== null) {
+      storageDirty = false
+      return
+    }
+    storageDirty = false
+    if (state.doc === lastSavedDoc) return
+    lastSavedDoc = state.doc
+    const saved = saveDraftToStorage(state.doc, storage)
+    if (!saved.ok && state.storageError !== saved.error) {
+      storeRef.setState({ storageError: saved.error })
+    } else if (saved.ok && state.storageError !== null) {
+      storeRef.setState({ storageError: null })
     }
   }
 
@@ -449,6 +510,9 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
       if (!dragPaused) {
         storeRef?.temporal.getState().resume()
       }
+    }
+    if (storageDirty) {
+      persistNow()
     }
   }
 
@@ -565,19 +629,14 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           },
 
           resetCorruptStorage: () => {
-            const currentDoc = get().doc
-            if (storage) {
-              const saved = saveDraftToStorage(currentDoc, storage)
-              set((state) => {
-                state.corruptDraftRaw = null
-                state.storageError = saved.ok ? null : saved.error
-              })
-            } else {
-              set((state) => {
-                state.corruptDraftRaw = null
+            flushTypingBatch()
+            set((state) => {
+              state.corruptDraftRaw = null
+              if (!storage) {
                 state.storageError = null
-              })
-            }
+              }
+            })
+            persistNow()
           },
 
           importDocument: (nextDoc) => {
@@ -633,14 +692,12 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           },
 
           renamePath: (oldPath, nextPath) => {
-            const trimmed = nextPath.trim()
-            if (!trimmed) return { ok: false, reason: 'empty' }
-            const current = get().doc.paths
-            if (!current[oldPath]) return { ok: false, reason: 'missing' }
-            if (trimmed === oldPath) return { ok: true }
-            if (Object.prototype.hasOwnProperty.call(current, trimmed)) {
-              return { ok: false, reason: 'duplicate' }
-            }
+            const check = validateKeyRename(get().doc.paths, oldPath, nextPath, {
+              disallowExtensionPrefix: true,
+            })
+            if (!check.ok) return check
+            if (!check.changed) return { ok: true }
+            const { trimmed } = check
             mutateDoc((state) => {
               state.doc.paths = renameObjectKey(state.doc.paths, oldPath, trimmed)
               const pathItem = state.doc.paths[trimmed]
@@ -730,7 +787,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           },
 
           deletePathGroup: (prefix) => {
-            const targets = getGroupPaths(Object.keys(get().doc.paths), prefix)
+            const targets = getGroupPaths(getPathKeys(get().doc.paths), prefix)
             if (targets.length === 0) return
             mutateDoc((state) => {
               for (const path of targets) {
@@ -817,6 +874,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
               setOptionalString(param, 'description', patch.description)
               if (patch.schemaType !== undefined) {
                 param.schema ??= {}
+                delete param.schema.$ref
                 param.schema.type = patch.schemaType
               }
             })
@@ -864,18 +922,17 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           },
 
           renameRequestMediaType: (path, method, oldMediaType, nextMediaType) => {
-            const trimmed = nextMediaType.trim()
-            if (!trimmed) return { ok: false, reason: 'empty' }
-            const content = get().doc.paths[path]?.[method]?.requestBody?.content
-            if (!content || !content[oldMediaType]) return { ok: false, reason: 'missing' }
-            if (trimmed === oldMediaType) return { ok: true }
-            if (Object.prototype.hasOwnProperty.call(content, trimmed)) {
-              return { ok: false, reason: 'duplicate' }
-            }
+            const check = validateKeyRename(
+              get().doc.paths[path]?.[method]?.requestBody?.content,
+              oldMediaType,
+              nextMediaType,
+            )
+            if (!check.ok) return check
+            if (!check.changed) return { ok: true }
             mutateDoc((state) => {
               const body = state.doc.paths[path]?.[method]?.requestBody
               if (!body?.content) return
-              body.content = renameObjectKey(body.content, oldMediaType, trimmed)
+              body.content = renameObjectKey(body.content, oldMediaType, check.trimmed)
             })
             return { ok: true }
           },
@@ -901,61 +958,31 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
                   return
                 }
               } else {
-                const candidates = [
-                  '200',
-                  '201',
-                  '204',
-                  '400',
-                  '401',
-                  '403',
-                  '404',
-                  '422',
-                  '500',
-                  'default',
-                ]
                 created =
-                  candidates.find((code) => !Object.prototype.hasOwnProperty.call(op.responses, code)) ??
-                  nextUniqueKey(op.responses, '200')
+                  DEFAULT_RESPONSE_CODES.find(
+                    (code) => !Object.prototype.hasOwnProperty.call(op.responses, code),
+                  ) ?? nextUniqueKey(op.responses, '200')
               }
               op.responses[created] = {
-                description:
-                  created === '200'
-                    ? 'OK'
-                    : created === '201'
-                      ? 'Created'
-                      : created === '204'
-                        ? 'No Content'
-                        : created === '400'
-                          ? 'Bad Request'
-                          : created === '401'
-                            ? 'Unauthorized'
-                            : created === '403'
-                              ? 'Forbidden'
-                              : created === '404'
-                                ? 'Not Found'
-                                : created === '422'
-                                  ? 'Unprocessable Entity'
-                                  : created === '500'
-                                    ? 'Internal Server Error'
-                                    : 'Response',
+                description: DEFAULT_RESPONSE_DESCRIPTIONS[created] ?? 'Response',
               }
             })
             return created
           },
 
           renameResponseStatus: (path, method, oldStatus, nextStatus) => {
-            const trimmed = nextStatus.trim()
-            if (!trimmed) return { ok: false, reason: 'empty' }
-            const responses = get().doc.paths[path]?.[method]?.responses
-            if (!responses || !responses[oldStatus]) return { ok: false, reason: 'missing' }
-            if (trimmed === oldStatus) return { ok: true }
-            if (Object.prototype.hasOwnProperty.call(responses, trimmed)) {
-              return { ok: false, reason: 'duplicate' }
-            }
+            const check = validateKeyRename(
+              get().doc.paths[path]?.[method]?.responses,
+              oldStatus,
+              nextStatus,
+              { disallowExtensionPrefix: true },
+            )
+            if (!check.ok) return check
+            if (!check.changed) return { ok: true }
             mutateDoc((state) => {
               const op = state.doc.paths[path]?.[method]
               if (!op?.responses) return
-              op.responses = renameObjectKey(op.responses, oldStatus, trimmed)
+              op.responses = renameObjectKey(op.responses, oldStatus, check.trimmed)
             })
             return { ok: true }
           },
@@ -979,18 +1006,17 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           },
 
           renameResponseMediaType: (path, method, statusCode, oldMediaType, nextMediaType) => {
-            const trimmed = nextMediaType.trim()
-            if (!trimmed) return { ok: false, reason: 'empty' }
-            const content = get().doc.paths[path]?.[method]?.responses?.[statusCode]?.content
-            if (!content || !content[oldMediaType]) return { ok: false, reason: 'missing' }
-            if (trimmed === oldMediaType) return { ok: true }
-            if (Object.prototype.hasOwnProperty.call(content, trimmed)) {
-              return { ok: false, reason: 'duplicate' }
-            }
+            const check = validateKeyRename(
+              get().doc.paths[path]?.[method]?.responses?.[statusCode]?.content,
+              oldMediaType,
+              nextMediaType,
+            )
+            if (!check.ok) return check
+            if (!check.changed) return { ok: true }
             mutateDoc((state) => {
               const res = state.doc.paths[path]?.[method]?.responses?.[statusCode]
               if (!res?.content) return
-              res.content = renameObjectKey(res.content, oldMediaType, trimmed)
+              res.content = renameObjectKey(res.content, oldMediaType, check.trimmed)
             })
             return { ok: true }
           },
@@ -1018,18 +1044,17 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           },
 
           renameResponseHeader: (path, method, statusCode, oldName, nextName) => {
-            const trimmed = nextName.trim()
-            if (!trimmed) return { ok: false, reason: 'empty' }
-            const headers = get().doc.paths[path]?.[method]?.responses?.[statusCode]?.headers
-            if (!headers || !headers[oldName]) return { ok: false, reason: 'missing' }
-            if (trimmed === oldName) return { ok: true }
-            if (Object.prototype.hasOwnProperty.call(headers, trimmed)) {
-              return { ok: false, reason: 'duplicate' }
-            }
+            const check = validateKeyRename(
+              get().doc.paths[path]?.[method]?.responses?.[statusCode]?.headers,
+              oldName,
+              nextName,
+            )
+            if (!check.ok) return check
+            if (!check.changed) return { ok: true }
             mutateDoc((state) => {
               const res = state.doc.paths[path]?.[method]?.responses?.[statusCode]
               if (!res?.headers) return
-              res.headers = renameObjectKey(res.headers, oldName, trimmed)
+              res.headers = renameObjectKey(res.headers, oldName, check.trimmed)
             })
             return { ok: true }
           },
@@ -1051,6 +1076,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
               setOptionalString(header, 'description', patch.description)
               if (patch.schemaType !== undefined) {
                 header.schema ??= {}
+                delete header.schema.$ref
                 header.schema.type = patch.schemaType
               }
             })
@@ -1115,7 +1141,7 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
 
               if (existing && !existing.$ref && existing.type === 'array') {
                 existing.items = {
-                  ...preserveUnknownSchemaKeys(existing.items),
+                  ...preserveSchemaMetadata(existing.items),
                   $ref: refTarget,
                 }
                 clearExampleAtOwner(state.doc, owner)
@@ -1183,11 +1209,13 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
               const cloned: SchemaObject = targetTemplate
                 ? structuredClone(current(targetTemplate))
                 : { type: 'object', properties: {} }
+              const clonedExample = extractSchemaExample(cloned)
               const exampleUpdate: ExampleUpdate =
-                Array.isArray(cloned.examples) && cloned.examples.length > 0
-                  ? { hasExample: true, example: cloned.examples[0] }
+                clonedExample !== undefined
+                  ? { hasExample: true, example: clonedExample }
                   : { hasExample: false }
               delete cloned.examples
+              delete cloned.example
               const nextSchema: SchemaObject = {
                 ...preserveSchemaMetadata(existing),
                 ...cloned,
@@ -1230,14 +1258,10 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
           },
 
           renameTemplate: (oldName, nextName) => {
-            const trimmed = nextName.trim()
-            if (!trimmed) return { ok: false, reason: 'empty' }
-            const schemas = get().doc.components?.schemas
-            if (!schemas || !schemas[oldName]) return { ok: false, reason: 'missing' }
-            if (trimmed === oldName) return { ok: true }
-            if (Object.prototype.hasOwnProperty.call(schemas, trimmed)) {
-              return { ok: false, reason: 'duplicate' }
-            }
+            const check = validateKeyRename(get().doc.components?.schemas, oldName, nextName)
+            if (!check.ok) return check
+            if (!check.changed) return { ok: true }
+            const { trimmed } = check
             mutateDoc((state) => {
               if (!state.doc.components?.schemas) return
               state.doc.components.schemas = renameObjectKey(
@@ -1297,20 +1321,18 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
   storeRef = store
 
   if (storage) {
-    let lastSavedDoc = store.getState().doc
     store.subscribe((state) => {
       if (state.corruptDraftRaw !== null) {
         // Keep raw corrupt payload untouched until user explicitly resets it
+        storageDirty = false
         return
       }
       if (state.doc === lastSavedDoc) return
-      lastSavedDoc = state.doc
-      const saved = saveDraftToStorage(state.doc, storage)
-      if (!saved.ok && state.storageError !== saved.error) {
-        store.setState({ storageError: saved.error })
-      } else if (saved.ok && state.storageError !== null) {
-        store.setState({ storageError: null })
+      if (inTypingBatch) {
+        storageDirty = true
+        return
       }
+      persistNow()
     })
   }
 
@@ -1318,6 +1340,18 @@ export function createDraftStore(options: CreateDraftStoreOptions = {}): DraftSt
 }
 
 export const draftStore = createDraftStore({ storage: getBrowserStorage() })
+
+if (typeof window !== 'undefined') {
+  const flushPendingDraft = () => {
+    draftStore.getState().flushTypingBatch()
+  }
+  window.addEventListener('pagehide', flushPendingDraft)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPendingDraft()
+    }
+  })
+}
 
 export function useDraftStore<T>(selector: (state: DraftStoreState) => T): T {
   return useStore(draftStore, selector)

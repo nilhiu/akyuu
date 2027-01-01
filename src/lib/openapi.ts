@@ -22,6 +22,8 @@ export const FIELD_TYPES = [
 
 export type FieldType = (typeof FIELD_TYPES)[number]
 
+export const PRIMITIVE_FIELD_TYPES = ['string', 'number', 'integer', 'boolean'] as const
+
 export const PARAMETER_LOCATIONS = ['path', 'query', 'header', 'cookie'] as const
 export type ParameterLocation = (typeof PARAMETER_LOCATIONS)[number]
 
@@ -238,8 +240,16 @@ export interface ResolvedComponentEntry<T> {
   linkedSchemaExample: unknown
 }
 
+export function extractSchemaExample(schema: SchemaObject | undefined): unknown {
+  if (!isPlainRecord(schema)) return undefined
+  if (Array.isArray(schema.examples) && schema.examples.length > 0) {
+    return schema.examples[0]
+  }
+  return schema.example
+}
+
 function resolveComponentWithContent<T extends { $ref?: string; content?: Record<string, MediaTypeObject> }>(
-  doc: OpenApiDocument,
+  doc: Pick<OpenApiDocument, 'components'>,
   ref: string,
   section: 'responses' | 'requestBodies',
   prefix: string,
@@ -302,11 +312,7 @@ function resolveComponentWithContent<T extends { $ref?: string; content?: Record
       : undefined
   const schema = isPlainRecord(mediaObj?.schema) ? (mediaObj.schema as SchemaObject) : undefined
   const example =
-    mediaObj && mediaObj.example !== undefined
-      ? mediaObj.example
-      : Array.isArray(schema?.examples) && schema.examples.length > 0
-        ? schema.examples[0]
-        : schema?.example
+    mediaObj && mediaObj.example !== undefined ? mediaObj.example : extractSchemaExample(schema)
 
   const linkedSchemaName = parseSchemaRef(schema?.$ref)
   const rawLinkedSchema =
@@ -317,10 +323,7 @@ function resolveComponentWithContent<T extends { $ref?: string; content?: Record
     ? (rawLinkedSchema as SchemaObject)
     : undefined
   const linkedSchemaDangling = linkedSchemaName !== null && !linkedSchema
-  const linkedSchemaExample =
-    Array.isArray(linkedSchema?.examples) && linkedSchema.examples.length > 0
-      ? linkedSchema.examples[0]
-      : linkedSchema?.example
+  const linkedSchemaExample = extractSchemaExample(linkedSchema)
 
   return {
     ref,
@@ -339,14 +342,14 @@ function resolveComponentWithContent<T extends { $ref?: string; content?: Record
 }
 
 export function resolveComponentResponse(
-  doc: OpenApiDocument,
+  doc: Pick<OpenApiDocument, 'components'>,
   ref: string,
 ): ResolvedComponentEntry<ResponseObject> {
   return resolveComponentWithContent<ResponseObject>(doc, ref, 'responses', RESPONSE_REF_PREFIX)
 }
 
 export function resolveComponentRequestBody(
-  doc: OpenApiDocument,
+  doc: Pick<OpenApiDocument, 'components'>,
   ref: string,
 ): ResolvedComponentEntry<RequestBodyObject> {
   return resolveComponentWithContent<RequestBodyObject>(
@@ -358,7 +361,7 @@ export function resolveComponentRequestBody(
 }
 
 export function isDanglingSchemaRef(
-  doc: OpenApiDocument,
+  doc: Pick<OpenApiDocument, 'components'>,
   schema: SchemaObject | undefined,
 ): boolean {
   if (!isPlainRecord(schema)) return false
@@ -369,12 +372,14 @@ export function isDanglingSchemaRef(
   return !isPlainRecord(doc.components?.schemas?.[name])
 }
 
-export function getPathKeys(paths: Record<string, PathItemObject> | undefined): string[] {
+export function getPathKeys(paths: Record<string, unknown> | undefined): string[] {
   if (!isPlainRecord(paths)) return []
   return Object.keys(paths).filter((key) => !key.startsWith('x-') && isPlainRecord(paths[key]))
 }
 
-export function getTemplateEntries(doc: OpenApiDocument): Array<[string, SchemaObject]> {
+export function getTemplateEntries(
+  doc: Pick<OpenApiDocument, 'components'>,
+): Array<[string, SchemaObject]> {
   if (!isPlainRecord(doc.components) || !isPlainRecord(doc.components.schemas)) {
     return []
   }
@@ -562,25 +567,12 @@ function extractMediaExample(mediaObj: MediaTypeObject | undefined): unknown {
       }
     }
   }
-  if (isPlainRecord(mediaObj.schema)) {
-    if (Array.isArray(mediaObj.schema.examples) && mediaObj.schema.examples.length > 0) {
-      return mediaObj.schema.examples[0]
-    }
-    if (mediaObj.schema.example !== undefined) {
-      return mediaObj.schema.example
-    }
-  }
-  return undefined
+  return extractSchemaExample(mediaObj.schema)
 }
 
 export function getExampleAtOwner(doc: OpenApiDocument, owner: SchemaOwner): unknown {
   if (owner.kind === 'template') {
-    const schema = doc.components?.schemas?.[owner.name]
-    if (!isPlainRecord(schema)) return undefined
-    if (Array.isArray(schema.examples) && schema.examples.length > 0) {
-      return schema.examples[0]
-    }
-    return schema.example
+    return extractSchemaExample(doc.components?.schemas?.[owner.name])
   }
   const pathItem = doc.paths[owner.path]
   const op = isPlainRecord(pathItem) ? pathItem[owner.method] : undefined
@@ -628,45 +620,29 @@ export function nextUniquePath(paths: Record<string, unknown>, base = '/new-path
   return `${base}-${suffix}`
 }
 
-function collectSchemaMatches(
+function walkSchemaTree(
   schema: SchemaObject | undefined,
-  targetRef: string,
-  onMatch: (field?: string) => void,
-  prefix = '',
+  visit: (node: SchemaObject, fieldPath: string) => void,
+  fieldPath = '',
   seen = new Set<SchemaObject>(),
 ) {
-  if (!schema || !isPlainRecord(schema) || seen.has(schema)) return
+  if (!isPlainRecord(schema) || seen.has(schema)) return
   seen.add(schema)
+  visit(schema, fieldPath)
 
-  if (schema.$ref === targetRef) {
-    onMatch(prefix || undefined)
+  if (isPlainRecord(schema.items)) {
+    walkSchemaTree(schema.items, visit, fieldPath ? `${fieldPath}[]` : 'items', seen)
   }
-  if (schema.items && isPlainRecord(schema.items)) {
-    collectSchemaMatches(
-      schema.items,
-      targetRef,
-      onMatch,
-      prefix ? `${prefix}[]` : 'items',
-      seen,
-    )
-  }
-  if (schema.properties && isPlainRecord(schema.properties)) {
+  if (isPlainRecord(schema.properties)) {
     for (const [propName, propSchema] of Object.entries(schema.properties)) {
-      collectSchemaMatches(
-        propSchema,
-        targetRef,
-        onMatch,
-        prefix ? `${prefix}.${propName}` : propName,
-        seen,
-      )
+      walkSchemaTree(propSchema, visit, fieldPath ? `${fieldPath}.${propName}` : propName, seen)
     }
   }
   if (isPlainRecord(schema.additionalProperties)) {
-    collectSchemaMatches(
+    walkSchemaTree(
       schema.additionalProperties as SchemaObject,
-      targetRef,
-      onMatch,
-      prefix ? `${prefix}.*` : '*',
+      visit,
+      fieldPath ? `${fieldPath}.*` : '*',
       seen,
     )
   }
@@ -675,7 +651,7 @@ function collectSchemaMatches(
     if (Array.isArray(list)) {
       for (const item of list) {
         if (isPlainRecord(item)) {
-          collectSchemaMatches(item as SchemaObject, targetRef, onMatch, prefix, seen)
+          walkSchemaTree(item as SchemaObject, visit, fieldPath, seen)
         }
       }
     }
@@ -688,17 +664,13 @@ export interface ReferencedTemplateInfo {
 }
 
 export function collectReferencedTemplates(
-  doc: OpenApiDocument,
+  doc: Pick<OpenApiDocument, 'components'>,
   schema: SchemaObject | undefined,
 ): ReferencedTemplateInfo[] {
-  const seenNodes = new Set<SchemaObject>()
   const seenNames = new Set<string>()
   const results: ReferencedTemplateInfo[] = []
 
-  const walk = (node: SchemaObject | undefined) => {
-    if (!node || !isPlainRecord(node) || seenNodes.has(node)) return
-    seenNodes.add(node)
-
+  walkSchemaTree(schema, (node) => {
     const localName = parseSchemaRef(node.$ref)
     if (localName !== null && !seenNames.has(localName)) {
       seenNames.add(localName)
@@ -707,108 +679,15 @@ export function collectReferencedTemplates(
         dangling: !isPlainRecord(doc.components?.schemas?.[localName]),
       })
     }
+  })
 
-    if (node.items && isPlainRecord(node.items)) {
-      walk(node.items)
-    }
-    if (node.properties && isPlainRecord(node.properties)) {
-      for (const prop of Object.values(node.properties)) {
-        walk(prop)
-      }
-    }
-    if (isPlainRecord(node.additionalProperties)) {
-      walk(node.additionalProperties as SchemaObject)
-    }
-    for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
-      const list = node[combinator]
-      if (Array.isArray(list)) {
-        for (const item of list) {
-          if (isPlainRecord(item)) {
-            walk(item as SchemaObject)
-          }
-        }
-      }
-    }
-  }
-
-  walk(schema)
   return results
 }
 
-function countLocalSchemaRefsInTree(
-  schema: SchemaObject | undefined,
-  counts: Map<string, number>,
-  seen = new Set<SchemaObject>(),
+function forEachEditableSchema(
+  doc: Pick<OpenApiDocument, 'paths' | 'components'>,
+  visit: (schema: SchemaObject | undefined, owner: SchemaOwner) => void,
 ) {
-  if (!schema || !isPlainRecord(schema) || seen.has(schema)) return
-  seen.add(schema)
-
-  const localName = parseSchemaRef(schema.$ref)
-  if (localName !== null) {
-    counts.set(localName, (counts.get(localName) ?? 0) + 1)
-  }
-  if (schema.items && isPlainRecord(schema.items)) {
-    countLocalSchemaRefsInTree(schema.items, counts, seen)
-  }
-  if (schema.properties && isPlainRecord(schema.properties)) {
-    for (const propSchema of Object.values(schema.properties)) {
-      countLocalSchemaRefsInTree(propSchema, counts, seen)
-    }
-  }
-  if (isPlainRecord(schema.additionalProperties)) {
-    countLocalSchemaRefsInTree(schema.additionalProperties as SchemaObject, counts, seen)
-  }
-  for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
-    const list = schema[combinator]
-    if (Array.isArray(list)) {
-      for (const item of list) {
-        if (isPlainRecord(item)) {
-          countLocalSchemaRefsInTree(item as SchemaObject, counts, seen)
-        }
-      }
-    }
-  }
-}
-
-export function countSchemaRefUsages(doc: OpenApiDocument): Map<string, number> {
-  const counts = new Map<string, number>()
-
-  for (const path of getPathKeys(doc.paths)) {
-    const pathItem = doc.paths[path]
-    for (const method of getPathMethods(pathItem)) {
-      const op = pathItem[method]
-      if (!isPlainRecord(op)) continue
-
-      if (isPlainRecord(op.requestBody) && isPlainRecord(op.requestBody.content)) {
-        for (const mediaObj of Object.values(op.requestBody.content)) {
-          if (!isPlainRecord(mediaObj)) continue
-          countLocalSchemaRefsInTree(mediaObj.schema, counts)
-        }
-      }
-
-      if (isPlainRecord(op.responses)) {
-        for (const response of Object.values(op.responses)) {
-          if (!isPlainRecord(response) || !isPlainRecord(response.content)) continue
-          for (const mediaObj of Object.values(response.content)) {
-            if (!isPlainRecord(mediaObj)) continue
-            countLocalSchemaRefsInTree(mediaObj.schema, counts)
-          }
-        }
-      }
-    }
-  }
-
-  for (const [, schema] of getTemplateEntries(doc)) {
-    countLocalSchemaRefsInTree(schema, counts)
-  }
-
-  return counts
-}
-
-export function findSchemaRefUsages(doc: OpenApiDocument, templateName: string): SchemaRefUsage[] {
-  const targetRef = schemaRef(templateName)
-  const usages: SchemaRefUsage[] = []
-
   for (const path of getPathKeys(doc.paths)) {
     const pathItem = doc.paths[path]
     for (const method of getPathMethods(pathItem)) {
@@ -818,9 +697,7 @@ export function findSchemaRefUsages(doc: OpenApiDocument, templateName: string):
       if (isPlainRecord(op.requestBody) && isPlainRecord(op.requestBody.content)) {
         for (const [mediaType, mediaObj] of Object.entries(op.requestBody.content)) {
           if (!isPlainRecord(mediaObj)) continue
-          collectSchemaMatches(mediaObj.schema, targetRef, (field) => {
-            usages.push({ kind: 'request', path, method, mediaType, field })
-          })
+          visit(mediaObj.schema, { kind: 'request', path, method, mediaType })
         }
       }
 
@@ -829,9 +706,7 @@ export function findSchemaRefUsages(doc: OpenApiDocument, templateName: string):
           if (!isPlainRecord(response) || !isPlainRecord(response.content)) continue
           for (const [mediaType, mediaObj] of Object.entries(response.content)) {
             if (!isPlainRecord(mediaObj)) continue
-            collectSchemaMatches(mediaObj.schema, targetRef, (field) => {
-              usages.push({ kind: 'response', path, method, statusCode, mediaType, field })
-            })
+            visit(mediaObj.schema, { kind: 'response', path, method, statusCode, mediaType })
           }
         }
       }
@@ -839,109 +714,68 @@ export function findSchemaRefUsages(doc: OpenApiDocument, templateName: string):
   }
 
   for (const [name, schema] of getTemplateEntries(doc)) {
-    collectSchemaMatches(schema, targetRef, (field) => {
-      usages.push({ kind: 'template', name, field })
-    })
+    visit(schema, { kind: 'template', name })
   }
-
-  return usages
 }
 
-function rewriteRefsInSchema(schema: SchemaObject | undefined, oldRef: string, nextRef: string) {
-  if (!schema || !isPlainRecord(schema)) return
-  if (schema.$ref === oldRef) {
-    schema.$ref = nextRef
-  }
-  if (schema.items && isPlainRecord(schema.items)) {
-    rewriteRefsInSchema(schema.items, oldRef, nextRef)
-  }
-  if (schema.properties && isPlainRecord(schema.properties)) {
-    for (const prop of Object.values(schema.properties)) {
-      rewriteRefsInSchema(prop, oldRef, nextRef)
-    }
-  }
-  if (isPlainRecord(schema.additionalProperties)) {
-    rewriteRefsInSchema(schema.additionalProperties as SchemaObject, oldRef, nextRef)
-  }
-  for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
-    const list = schema[combinator]
-    if (Array.isArray(list)) {
-      for (const item of list) {
-        if (isPlainRecord(item)) {
-          rewriteRefsInSchema(item as SchemaObject, oldRef, nextRef)
-        }
+export function countSchemaRefUsages(
+  doc: Pick<OpenApiDocument, 'paths' | 'components'>,
+): Map<string, number> {
+  const counts = new Map<string, number>()
+
+  forEachEditableSchema(doc, (schema) => {
+    walkSchemaTree(schema, (node) => {
+      const localName = parseSchemaRef(node.$ref)
+      if (localName !== null) {
+        counts.set(localName, (counts.get(localName) ?? 0) + 1)
       }
-    }
-  }
+    })
+  })
+
+  return counts
+}
+
+export function findSchemaRefUsages(
+  doc: Pick<OpenApiDocument, 'paths' | 'components'>,
+  templateName: string,
+): SchemaRefUsage[] {
+  const targetRef = schemaRef(templateName)
+  const usages: SchemaRefUsage[] = []
+
+  forEachEditableSchema(doc, (schema, owner) => {
+    walkSchemaTree(schema, (node, fieldPath) => {
+      if (node.$ref === targetRef) {
+        usages.push({ ...owner, field: fieldPath || undefined })
+      }
+    })
+  })
+
+  return usages
 }
 
 export function rewriteSchemaRefs(doc: OpenApiDocument, oldName: string, nextName: string) {
   const oldRef = schemaRef(oldName)
   const nextRef = schemaRef(nextName)
+  const seen = new Set<object>()
 
-  for (const pathItem of Object.values(doc.paths)) {
-    if (!isPlainRecord(pathItem)) continue
-    if (Array.isArray(pathItem.parameters)) {
-      for (const param of pathItem.parameters) {
-        if (isPlainRecord(param)) {
-          rewriteRefsInSchema(param.schema, oldRef, nextRef)
-        }
-      }
+  const walk = (value: unknown) => {
+    if (typeof value !== 'object' || value === null || seen.has(value)) return
+    seen.add(value)
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item)
+      return
     }
-    for (const method of getPathMethods(pathItem)) {
-      const op = pathItem[method]
-      if (!isPlainRecord(op)) continue
-      if (Array.isArray(op.parameters)) {
-        for (const param of op.parameters) {
-          if (isPlainRecord(param)) {
-            rewriteRefsInSchema(param.schema, oldRef, nextRef)
-          }
-        }
-      }
-      if (isPlainRecord(op.requestBody) && isPlainRecord(op.requestBody.content)) {
-        for (const mediaObj of Object.values(op.requestBody.content)) {
-          if (isPlainRecord(mediaObj)) {
-            rewriteRefsInSchema(mediaObj.schema, oldRef, nextRef)
-          }
-        }
-      }
-      if (isPlainRecord(op.responses)) {
-        for (const res of Object.values(op.responses)) {
-          if (!isPlainRecord(res)) continue
-          if (isPlainRecord(res.headers)) {
-            for (const header of Object.values(res.headers)) {
-              if (isPlainRecord(header)) {
-                rewriteRefsInSchema(header.schema, oldRef, nextRef)
-              }
-            }
-          }
-          if (isPlainRecord(res.content)) {
-            for (const mediaObj of Object.values(res.content)) {
-              if (isPlainRecord(mediaObj)) {
-                rewriteRefsInSchema(mediaObj.schema, oldRef, nextRef)
-              }
-            }
-          }
-        }
-      }
+    const record = value as Record<string, unknown>
+    if (record.$ref === oldRef) {
+      record.$ref = nextRef
+    }
+    for (const [key, child] of Object.entries(record)) {
+      if (key.startsWith('x-')) continue
+      walk(child)
     }
   }
 
-  for (const [, schema] of getTemplateEntries(doc)) {
-    rewriteRefsInSchema(schema, oldRef, nextRef)
-  }
-}
-
-export function preserveUnknownSchemaKeys(schema: SchemaObject | undefined): Record<string, unknown> {
-  if (!schema) return {}
-  const kept: Record<string, unknown> = {}
-  const replacedKeys = new Set(['$ref', 'type', 'format', 'properties', 'required', 'items'])
-  for (const [key, value] of Object.entries(schema)) {
-    if (!replacedKeys.has(key)) {
-      kept[key] = value
-    }
-  }
-  return kept
+  walk(doc)
 }
 
 export type NormalizeDocumentResult =

@@ -13,8 +13,17 @@ export function readStoredTheme(): ThemeMode {
 export function applyTheme(mode: ThemeMode): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  root.classList.toggle('dark', mode === 'dark')
+  const isDark = mode === 'dark'
+  if (root.classList.contains('dark') === isDark && root.style.colorScheme === mode) {
+    return
+  }
+  root.classList.add('theme-switching')
+  root.classList.toggle('dark', isDark)
   root.style.colorScheme = mode
+  // Flush computed styles while transitions are suppressed so toggling .dark flips in one frame
+  // instead of firing hundreds of simultaneous OKLCH color transitions across the workspace.
+  void root.offsetHeight
+  root.classList.remove('theme-switching')
 }
 
 export function persistTheme(mode: ThemeMode): void {
